@@ -1,6 +1,6 @@
 # Onboarding an observed host (Dozzle + Beszel)
 
-How a host becomes visible to the monitoring host: Docker logs in Dozzle (remote-host mode through a read-only socket proxy) and metrics in Beszel. Design and reasons: kaywoz/home0ps#138, [`security/monitoring.md`](../../security/monitoring.md). Done so far: media LXC, homenas, infra VM; apps VM in progress.
+How a host becomes visible to the monitoring host: Docker logs in Dozzle (remote-host mode through a read-only socket proxy) and metrics in Beszel. Design and reasons: kaywoz/home0ps#138, [`security/monitoring.md`](../../security/monitoring.md). Done so far: the homenas.
 
 Values used below — set them in the monitoring host's shell. The IP is looked up from the tailnet, so a value from an earlier host can't carry over:
 
@@ -22,7 +22,7 @@ Add `tag:observed` to the host, keeping its role tag. Use the console, not `tail
 
 Name every new container from the [container register](../CONTAINERS.md) (next free group number) and add it there in the same change.
 
-- **Compose hosts:** the `socketproxy` service as in [`../media/compose.yaml`](../media/compose.yaml) (bridge, `127.0.0.1:2375`, `POST=0`), `docker compose up -d socketproxy`.
+- **Compose hosts:** the `socketproxy` service as in [`compose.yaml`](compose.yaml) (bridge, `127.0.0.1:2375`, `POST=0`), `docker compose up -d socketproxy`.
 - **MOS:** Docker Socket Proxy template with the deploy settings in [`config-files/mos/containers.md`](../../config-files/mos/containers.md). Network bridge, never host.
 
 Then expose it on the tailnet and check it locally, in one go (as root or with `sudo`):
@@ -33,7 +33,7 @@ tailscale serve --bg --tcp=2375 tcp://localhost:2375 && tailscale ip -4 && curl 
 
 ## 3. Beszel agent on the host
 
-Check first whether an agent already runs natively (Beszel's install script; the infra VM and apps VM have one) — then don't add a container agent, harden the native one instead:
+Check first whether an agent already runs natively (Beszel's install script) — then don't add a container agent, harden the native one instead:
 
 ```bash
 systemctl is-active beszel-agent; id beszel 2>/dev/null

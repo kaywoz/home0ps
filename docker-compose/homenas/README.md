@@ -8,8 +8,8 @@
 
 | Stack | File | Apps | Replaces |
 |---|---|---|---|
-| **media** | [`media/compose.yaml`](media/compose.yaml) | Jellyfin, Komga, Homey | the media LXC |
-| **infra** | [`infra/compose.yaml`](infra/compose.yaml) | cloudflared, the box's socket proxy and Beszel agent | the infra VM; the proxy and agent move from MOS-template deploys |
+| **media** | [`media/compose.yaml`](media/compose.yaml) | Jellyfin, Komga, Homey | the retired media LXC |
+| **infra** | [`infra/compose.yaml`](infra/compose.yaml) | cloudflared, the box's socket proxy and Beszel agent | the retired infra VM; the proxy and agent move from MOS-template deploys |
 | **apps** | [`apps/compose.yaml`](apps/compose.yaml) | mediasort, paperless-ngx, CannonCommander, Immich, ArchiveBox, ArchiveTeam Warrior, Atuin, HedgeDoc, Filestash, RackPeek | the apps VM |
 | **storage** | [`storage/compose.yaml`](storage/compose.yaml) | Kopia, Time Machine, RustFS, Scrutiny collector (once a day from MOS cron) | new (#43, #39, #103) |
 
@@ -87,7 +87,7 @@ What each dropped layer would have bought, and why it went:
 
 **Backups of appdata:** SnapRAID excludes appdata and Docker's folders (live data; #310), so appdata is protected only by the backup chain: MOS Backup plugin → `2.backup` → Kopia → the USB disk and the Storage Box. Restore with `tar --numeric-owner` so files keep their uids. The offsite gap is #255.
 
-## Stack 1 — media, replaces the media LXC
+## Stack 1 — media
 
 | App | Container | Network | Served as |
 |---|---|---|---|
@@ -107,7 +107,7 @@ What each dropped layer would have bought, and why it went:
 **Tailscale follow-ups:** `svc:jellyfin` and `svc:komga` exist; their auto-approval moves from `tag:media` to `tag:storage`. Retire the Hawser grant to `tag:media` and the LXC's monitoring grants with the LXC.
 **UniFi follow-up:** allow the homenas → Jellyfin's address, tcp:8096 (for `svc:jellyfin`).
 
-**Migration from the media LXC:**
+**Migration from the retired media LXC:**
 1. Back up `jellyfin/config`, `komga/config`, `homey/` (`jellyfin/cache` is rebuilt).
 2. Re-own the restored data to 2001 (Jellyfin) and 2002 (Komga): the LXC's files carry its mapped uids.
 3. **Homey: start empty and re-pair** (#229: restored data crashed the Matter daemon); its cloud backup first.
@@ -115,7 +115,7 @@ What each dropped layer would have bought, and why it went:
 5. Start the stack with the LXC stopped; reuse Jellyfin's VLAN 13 address so Apple TV keeps pointing at it.
 6. Check playback with hardware transcoding, Homey devices, both Services, Dozzle. Keep the LXC stopped for a week, then archive it.
 
-## Stack 2 — infra, replaces the infra VM
+## Stack 2 — infra
 
 | App | Container | Network | Serves |
 |---|---|---|---|
@@ -146,7 +146,7 @@ What each dropped layer would have bought, and why it went:
 
 **Migration:** the MOS-template socket proxy (`-0301`) and Beszel agent (`-0201`) ran on the old storage box and keep their names there; this box gets its own, group 01, when the `monitoring` profile is switched on (the agent needs its key and token as files first). Keep Dockhand's data for rollback only; retire the infra VM after the rollback window.
 
-## Stack 3 — apps, replaces the apps VM
+## Stack 3 — apps
 
 **Phase 1** (kaywoz, 2026-11-19): with `COMPOSE_PROFILES` empty, only mediasort, CannonCommander, Atuin, HedgeDoc, Filestash and RackPeek start. Profiles: `paperless` and `immich` after #255, `archivers` after tests (b), (c) and #322, `immich-ml` off. Host steps: [`config-files/mos/apps-stack.sh`](../../config-files/mos/apps-stack.sh) (`--dry-run`, then apply, `--serve`, `--verify`).
 
@@ -184,7 +184,7 @@ What each dropped layer would have bought, and why it went:
 **Tailscale follow-ups:** add `svc:paperless`, `svc:cannoncommander`, `svc:immich`, `svc:atuin`, `svc:hedgedoc`, `svc:filestash`, `svc:rackpeek`, auto-approved for `tag:storage`, a grant per Service (Atuin: every syncing machine). `svc:archivebox` and `svc:archivewarrior` already auto-approve `tag:storage`. Retire the mover's grant to `tag:docker:8089` (the mover is local now), the Hawser grant, the apps VM's monitoring grants and its Cockpit Service.
 **UniFi follow-ups:** internet-only rules for both archiver addresses (block RFC1918 and the other VLANs); allow the homenas → them on 5797 and 8001; **device isolation on VLAN 31** (G9).
 
-**Migration from the apps VM:** the VM is gone (2026-11-19), so nothing is copied from it. `apps-stack.sh` creates mediasort's secrets: it reuses the mover's token or generates one (both copies), and asks for the TMDB token and a new LLM key (revoke the VM's old one). Then set the mover's `CLASSIFIER_URL=http://127.0.0.1:8089` and run one dry run. Immich imports existing photos as an external library (A-Q3).
+**Migration from the retired apps VM:** it is gone (2026-11-19), so nothing is copied from it. `apps-stack.sh` creates mediasort's secrets: it reuses the mover's token or generates one (both copies), and asks for the TMDB token and a new LLM key (revoke the VM's old one). Then set the mover's `CLASSIFIER_URL=http://127.0.0.1:8089` and run one dry run. Immich imports existing photos as an external library (A-Q3).
 
 **Decisions** (kaywoz, 2026-11-17):
 - **A-Q1:** mediasort built in GitHub Actions and pushed to ghcr.io; the workflow is its own PR.

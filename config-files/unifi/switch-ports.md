@@ -22,13 +22,13 @@ nothing is cabled to this plan yet. Background: kaywoz/home0ps#174.
 | Port | Speed | Use | VLAN | Notes |
 |---|---|---|---|---|
 | 1 | 1G | spare | — | was the gateway uplink |
-| 2 | 1G | apps VM (homenas NIC) | 31 | access |
+| 2 | 1G | spare (was the retired apps VM) | 31 | access |
 | 3 | 1G | access point | uplink | unchanged |
 | 4 | 1G | game console | 13 | unchanged |
 | 5 | 1G | monitoring host (until it moves to SFP+ 17) | 61 | then spare |
-| 6 | 1G | infra VM (homenas NIC) | 24 | access |
+| 6 | 1G | spare (was the retired infra VM) | 24 | access |
 | 7 | 1G | spare | — | |
-| 8 | 1G | media LXC (homenas NIC) | 13 | access |
+| 8 | 1G | spare (was the retired media LXC) | 13 | access |
 | 9–11 | 1G | KVM-over-IP devices | 23 | unchanged |
 | 12 | 1G | lighting bridge | 13 | unchanged |
 | 13 | 2.5G | homenas | 22 | after the old homenas is removed |

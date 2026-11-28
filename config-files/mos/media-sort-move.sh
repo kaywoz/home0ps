@@ -87,7 +87,7 @@ apply() {
   local envf="$H/media-sort.env"; [ -f "$envf" ] || envf="$OLD/media-sort.env"
   local cu; cu=$(sed -n 's/^CLASSIFIER_URL=//p' "$envf" 2>/dev/null || true)
   [ "$cu" = "http://127.0.0.1:8089" ] && ok "CLASSIFIER_URL=$cu" \
-    || note "CLASSIFIER_URL is '$cu': set it to http://127.0.0.1:8089 in $H/media-sort.env once the apps stack runs (the apps VM is gone)"
+    || note "CLASSIFIER_URL is '$cu': set it to http://127.0.0.1:8089 in $H/media-sort.env once the apps stack runs"
 
   [ "$MODE" = dry ] && return 0
   cat <<MSG
