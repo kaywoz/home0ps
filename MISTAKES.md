@@ -335,3 +335,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** assumed the array was already synced from the #310 test-box note ("first sync finished"), without checking for the content files on the live host.
 - **Fix applied:** `--init` runs the first sync only while no content file exists; normal runs still refuse missing files (PR 442).
 - **Rule going forward:** a guard that refuses to run on missing state needs a documented first-run path; check the live host's state (files present, last run) before writing it, not a test box's notes.
+
+### 2026-11-28 — mos (SnapRAID scrub options not checked)
+
+- **Trigger:** command failed on the host
+- **What happened:** the weekly full scrub in `snapraid-run.sh` ran `snapraid scrub -p full -o 0`. SnapRAID 14.9 refuses that: "You can specify -o, --older-than only with a numeric percentage", so the scrub exited after 2 s.
+- **Root cause:** combined two flags from the manual without checking the installed version's rules for using them together (repeat of "A CLI not used before in this repo: check its usage line"); `--verify` only checked that each flag exists.
+- **Fix applied:** `scrub -p full` alone (PR 445).
+- **Rule going forward:** for a combination of flags not used before, run it once on the host in a mode that fails fast (or read the tool's source for the check) before it goes into a scheduled script; a flag existing doesn't mean it combines.
