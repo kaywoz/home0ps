@@ -327,3 +327,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** didn't probe the command with the token it would run under (CLAUDE.md §5) before handing it over.
 - **Fix applied:** the run was started from the session's GitHub connection instead.
 - **Rule going forward:** a `gh` command for kaywoz's Mac that writes (workflow runs, issues, projects) states the permission it needs; if it can't be probed, run it from the session or give the web click path.
+
+### 2026-11-28 — mos (SnapRAID first sync blocked)
+
+- **Trigger:** wrong assumption, found by `--dry-run` on the host
+- **What happened:** `snapraid-run.sh` (PR 440) failed every run when a parity or content file was missing. The homenas array had never been synced (no parity or content files, 618,036 files added), so the script could never run its first sync.
+- **Root cause:** assumed the array was already synced from the #310 test-box note ("first sync finished"), without checking for the content files on the live host.
+- **Fix applied:** `--init` runs the first sync only while no content file exists; normal runs still refuse missing files (PR 442).
+- **Rule going forward:** a guard that refuses to run on missing state needs a documented first-run path; check the live host's state (files present, last run) before writing it, not a test box's notes.
