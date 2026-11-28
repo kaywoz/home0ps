@@ -31,10 +31,7 @@ locals {
     # host admin UIs (Cockpit), auto-approved for tag:cockpit
     "cockpit-sexy" = "Host admin UI (monitoring host)"
 
-    # infra VM (tag:infra)
-    dockhand = "Docker management (home)"
-
-    # media LXC (tag:media)
+    # homenas media stack (tag:storage)
     jellyfin = "Media server"
     komga    = "Comics and books server"
   }
