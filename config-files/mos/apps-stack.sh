@@ -158,7 +158,7 @@ prepare() {
       chown 2104:2104 "$ms/token"
     fi
   fi
-  # tmdb and llm: entered here, never echoed (the apps VM that held them is gone)
+  # tmdb and llm: entered here, never echoed (the retired apps VM held them)
   prompt_secret tmdb "TMDB API Read Access Token (themoviedb.org: account settings -> API)"
   prompt_secret llm  "LLM provider API key (Anthropic by default; a new key with a spend limit)"
 

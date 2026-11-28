@@ -2,7 +2,7 @@
 """media-sort.py — the media mover on the MOS host (kaywoz/home0ps#260).
 
 Moves new downloads from the download remote into the libraries on the library remote, as decided
-by the media classifier on the apps VM (names in, library out). This host keeps all remote
+by the media classifier in the homenas apps stack (names in, library out). This host keeps all remote
 credentials; the classifier never sees them. Nothing in a library is ever deleted or overwritten:
 no `sync`, no `purge`, no `delete` against library folders. Every job is a dry run until its
 RUN_* switch is 1 in the settings file. All data-moving rclone calls carry -P (CLAUDE.md §8).

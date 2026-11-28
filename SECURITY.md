@@ -8,8 +8,6 @@ Shared controls for every home0ps system. Each host role adds its own summary in
 |---|---|
 | Monitoring host (Intel N305) | [`security/monitoring.md`](security/monitoring.md) |
 | Apps (apps stack on the homenas) | [`security/homenas.md`](security/homenas.md); the earlier apps host/VM design is in [`archive/security/apps.md`](archive/security/apps.md) |
-| Media LXC (on the homenas, VLAN 13) | [`security/media.md`](security/media.md) |
-| Infra VM (on the homenas, VLAN 24, tier 0) | [`security/infra.md`](security/infra.md) |
 | Homenas (MOS NAS) | [`security/homenas.md`](security/homenas.md) |
 | Honeypot (untrusted, not home0ps production; Hetzner server retired 2026-11-12, moving to HOSTKEY) | [`security/honeypot.md`](security/honeypot.md) |
 | Lab (XCP-ng) | `security/lab.md` — later, not home0ps production |
@@ -47,7 +45,7 @@ Two independent planes:
 | Container escape to root | `userns-remap` daemon-wide; exemptions only where technically required, listed per role. **Homenas: no remap** (Docker as MOS ships it; root containers named per role, kaywoz 2026-11-17) |
 | Privilege escalation, persistence | Non-root `user`, `read_only` + `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges` (also daemon-wide) |
 | App-to-app spread | One bridge network per app; `internal: true` where possible; `icc: false` |
-| Docker control via tooling | Only `docker-socket-proxy` mounts `docker.sock`, `POST=0` — except the tier-0 Dockhand-home and its Hawser agents ([`security/infra.md`](security/infra.md)) |
+| Docker control via tooling | Only `docker-socket-proxy` mounts `docker.sock`, `POST=0` — except Arcane on the homenas, tier 0, full local socket ([`security/homenas.md`](security/homenas.md)) |
 | Resource exhaustion | `mem_limit`, `pids_limit` on every container |
 
 ## Platform
@@ -91,7 +89,7 @@ Two independent planes:
 
 ## Accepted risks (all systems)
 
-- No off-box copy of logs while LogTide is benched (kaywoz/home0ps#207): a compromised host can delete its own journal.
+- No off-box copy of logs (no shipping today; plan in kaywoz/home0ps#180): a compromised host can delete its own journal.
 - Images on `:latest`: unvetted upstream changes (compensated by Diun kaywoz/home0ps#101 and Trivy kaywoz/home0ps#102).
 - Some apps only take secrets as env vars (visible via `docker inspect` / the socket proxy).
 - Slack sees alert text: alerts carry host/service/state only. Webhook URLs are bearer secrets.

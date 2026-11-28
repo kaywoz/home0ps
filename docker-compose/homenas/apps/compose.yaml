@@ -1,4 +1,4 @@
-# Apps stack on the replacement homenas (MOS), replacing the apps VM. Design and migration:
+# Apps stack on the homenas (MOS). Design and migration:
 # docker-compose/homenas/README.md.
 #
 # Phase 1 (kaywoz, 2026-11-19): with no profile set, only mediasort, CannonCommander, Atuin, HedgeDoc,
@@ -20,7 +20,7 @@
 #   "Reaching macvlan containers").
 # The stack needs MOS autostart on: `restart:` alone doesn't bring it back.
 services:
-  # Media classifier (#260), moved from the apps VM unchanged. Egress to TMDB and the LLM provider. The mover
+  # Media classifier (#260); image built from ./mediasort/ by build-mediasort.yml. Egress to TMDB and the LLM provider. The mover
   # runs on this host, so it calls 127.0.0.1:8089 directly: no Tailscale hop. Bearer-token protected.
   mediasort:
     image: ghcr.io/kaywoz/mediasort:latest   # built in GitHub Actions (README A-Q1)
