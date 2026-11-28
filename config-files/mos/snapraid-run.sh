@@ -1,0 +1,252 @@
+#!/bin/bash
+# snapraid-run.sh: nightly SnapRAID sync and weekly full scrub on the MOS homenas, with Healthchecks
+# pings (kaywoz/home0ps#438). Copy 1 of the backup chain (`2.backup`) relies on this parity (#255).
+#
+# MOS generates the SnapRAID config but schedules nothing (2026-11-28: no SnapRAID schedule in
+# /boot/config, no cron line), so this script is the only thing that runs sync and scrub.
+# No sync guard on purpose (kaywoz, 2026-11-28): mass changes are expected to be valid; a bad
+# change is undone from the backup chain, not from parity.
+#
+# Cron: one line in the MOS UI's cron jobs section (`crontab` entries are lost at reboot on MOS).
+# Via bash, because /boot on MOS doesn't allow executing files directly. 04:30 is after the MOS
+# Backup plugin (03:00) and the Scrutiny collector (03:00):
+#   30 4 * * *  bash /boot/config/home0ps/snapraid-run.sh
+#
+#   snapraid-run.sh                  sync; on SCRUB_DAY also a full scrub after the sync
+#   snapraid-run.sh --scrub          sync, then a full scrub, whatever the day
+#   snapraid-run.sh --dry-run        checks and `snapraid diff` only; changes nothing, no pings
+#   snapraid-run.sh --verify         read-only health report; exit 1 if anything fails
+#   snapraid-run.sh --restore-test   writes a test file, syncs, deletes it, restores it with
+#                                    `snapraid fix`, compares checksums, cleans up and syncs again
+#
+# Lives on the boot stick (kaywoz, 2026-11-28), so a missing pool still ends in a /fail ping.
+# Settings (host-local, not in git, 600 root): /boot/config/home0ps/snapraid-run.conf
+# (override with SNAPRAID_RUN_CONF=<file>). Defaults in brackets:
+#   SNAPRAID_CONF=/boot/config/snapraid/merger-nvme.conf
+#   SCRUB_DAY=7              day of the week for the full scrub, 1 = Monday ... 7 = Sunday
+#   SYNC_OPTS=-h             extra sync options; -h (pre-hash) re-reads new data before it goes into
+#                            parity, a guard against RAM errors on a box without ECC
+#   MAX_SYNC_AGE_H=36        --verify: newest successful sync at most this old
+#   MAX_SCRUB_AGE_D=8        --verify: newest successful scrub at most this old
+#   TEST_DISK=               --restore-test: SnapRAID data disk name for the test file [first one]
+#   TEST_MB=64               --restore-test: test file size
+#   LOG_FILE=/var/log/snapraid-run.log         RAM, capped at LOG_MAX_KB [1024], full snapraid output
+#   EVENT_FILE=/boot/config/home0ps/snapraid-run.events   persistent, one line per run result
+#   HC_URL=                  Healthchecks base URL, https://healthchecks.<tailnet>.ts.net
+#   HC_PING_KEY=             project ping key (a secret: conf file only, 600); checks
+#                            snapraid-sync-<host> and snapraid-scrub-<host> are created on the
+#                            first ping (?create=1)
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+trap 'rc=$?; echo "snapraid-run: failed at line $LINENO (exit $rc)" >&2' ERR
+
+CONF_FILE="${SNAPRAID_RUN_CONF:-/boot/config/home0ps/snapraid-run.conf}"
+MODE=run; FORCE_SCRUB=0
+case "${1:-}" in
+  "") ;;
+  --scrub) FORCE_SCRUB=1 ;;
+  --dry-run) MODE=dry ;;
+  --verify) MODE=verify ;;
+  --restore-test) MODE=restore ;;
+  -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+  *) echo "unknown option: $1" >&2; exit 1 ;;
+esac
+
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+if [ -r "$CONF_FILE" ]; then
+  [ "$(stat -c %a "$CONF_FILE")" = 600 ] || echo "WARN $CONF_FILE is not mode 600 (it holds HC_PING_KEY)" >&2
+  # shellcheck disable=SC1090
+  . "$CONF_FILE"
+fi
+SNAPRAID_CONF="${SNAPRAID_CONF:-/boot/config/snapraid/merger-nvme.conf}"
+SCRUB_DAY="${SCRUB_DAY:-7}"; SYNC_OPTS="${SYNC_OPTS:--h}"
+MAX_SYNC_AGE_H="${MAX_SYNC_AGE_H:-36}"; MAX_SCRUB_AGE_D="${MAX_SCRUB_AGE_D:-8}"
+TEST_DISK="${TEST_DISK:-}"; TEST_MB="${TEST_MB:-64}"
+LOG_FILE="${LOG_FILE:-/var/log/snapraid-run.log}"; LOG_MAX_KB="${LOG_MAX_KB:-1024}"
+EVENT_FILE="${EVENT_FILE:-/boot/config/home0ps/snapraid-run.events}"
+HC_URL="${HC_URL:-}"; HC_PING_KEY="${HC_PING_KEY:-}"
+STATE_DIR=/run/snapraid-run
+HOST="${HOSTNAME%%.*}"
+
+log() {
+  local line; line="$(date '+%F %T') snapraid-run: $*"
+  echo "$line"
+  echo "$line" >> "$LOG_FILE" 2>/dev/null || true
+  command -v logger >/dev/null 2>&1 && logger -t snapraid-run "$*" || true
+}
+cap_log() {   # /var/log is RAM on MOS: keep the newest half once the cap is hit
+  local size; size=$(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0)
+  if [ "$size" -gt $((LOG_MAX_KB * 1024)) ]; then
+    tail -c $((LOG_MAX_KB * 512)) "$LOG_FILE" | sed 1d > "$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
+  fi
+}
+event() {   # persistent: "<epoch> <date> <what> <result> ...", read back by --verify
+  echo "$(date +%s) $(date '+%F %T') $*" >> "$EVENT_FILE" 2>/dev/null || true
+  if [ "$(wc -l < "$EVENT_FILE" 2>/dev/null || echo 0)" -gt 500 ]; then
+    tail -n 400 "$EVENT_FILE" > "$EVENT_FILE.tmp" && mv "$EVENT_FILE.tmp" "$EVENT_FILE"
+  fi
+}
+hc() {   # hc sync|scrub ""|/start|/fail "message"
+  [ "$MODE" = run ] || [ "$MODE" = restore ] || return 0
+  [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ] || return 0
+  curl -fsS -m 10 --retry 2 --data-raw "${3:-}" \
+    "${HC_URL%/}/ping/$HC_PING_KEY/snapraid-$1-$HOST$2?create=1" >/dev/null 2>&1 || true
+}
+
+# disks from the config: "name path" for data lines, path for parity and content lines
+conf_lines() { grep -E "^[[:space:]]*($1)[[:space:]]" "$SNAPRAID_CONF" | sed -E "s/^[[:space:]]*($1)[[:space:]]+//" || true; }
+data_disks() { conf_lines data; }
+parity_files() { conf_lines 'parity|[2-6]-parity|z-parity'; }
+content_files() { conf_lines content; }
+
+# a folder sits on a real disk, not on MOS's RAM root (an unmounted disk leaves an empty folder there)
+on_disk() { case "$(df --output=fstype "$1" 2>/dev/null | tail -n 1)" in ""|tmpfs|ramfs|rootfs|overlay) return 1 ;; esac; }
+
+# preflight: everything SnapRAID needs is there. Prints one line per problem; returns their count.
+preflight() {
+  local n=0 name dir f
+  command -v snapraid >/dev/null 2>&1 || { echo "FAIL snapraid not installed"; return 1; }
+  [ -r "$SNAPRAID_CONF" ] || { echo "FAIL config $SNAPRAID_CONF missing"; return 1; }
+  while read -r name dir; do
+    on_disk "$dir" || { echo "FAIL data disk $name: $dir is not on a mounted disk"; n=$((n + 1)); }
+  done < <(data_disks)
+  while read -r f; do
+    on_disk "$(dirname "$f")" || { echo "FAIL parity folder $(dirname "$f") is not on a mounted disk"; n=$((n + 1)); }
+    [ -s "$f" ] || { echo "FAIL parity file $f missing or empty"; n=$((n + 1)); }
+  done < <(parity_files)
+  while read -r f; do
+    [ -s "$f" ] || { echo "FAIL content file $f missing or empty"; n=$((n + 1)); }
+  done < <(content_files)
+  # 2.backup is copy 1 of the backup chain: it must never be excluded (#255, #438)
+  if grep -E '^[[:space:]]*exclude[[:space:]]+/?2\.backup' "$SNAPRAID_CONF" >/dev/null; then
+    echo "FAIL $SNAPRAID_CONF excludes 2.backup"; n=$((n + 1))
+  fi
+  return "$n"
+}
+
+# run one snapraid command, output to the log; returns snapraid's exit code
+sr() { snapraid -c "$SNAPRAID_CONF" "$@" >> "$LOG_FILE" 2>&1; }
+
+# `snapraid status` has to report no errors (wording from the SnapRAID manual; --verify prints the
+# line it found, so a change in a later release shows up there)
+status_ok() {
+  local out; out=$(snapraid -c "$SNAPRAID_CONF" status 2>&1 || true)
+  echo "$out" >> "$LOG_FILE"
+  echo "$out" | grep -i -E 'no error detected' >/dev/null
+}
+
+mkdir -p "$STATE_DIR"
+exec 9>"$STATE_DIR/lock"   # one run at a time; snapraid runs in the foreground and never outlives us
+if ! flock -n 9; then
+  [ "$MODE" = verify ] || [ "$MODE" = dry ] || { log "another run holds the lock, skipping"; exit 0; }
+fi
+
+# ---------------------------------------------------------------- --verify
+if [ "$MODE" = verify ]; then
+  fails=0
+  ok() { echo "OK   $*"; }
+  bad() { echo "FAIL $*"; fails=$((fails + 1)); }
+  ok "$(snapraid --version 2>/dev/null | head -1)"
+  out=$(preflight) || fails=$((fails + $?))
+  [ -n "$out" ] && echo "$out" || ok "pool and parity mounted, parity and content files present, 2.backup not excluded"
+  help=$(snapraid --help 2>&1 || true)
+  for opt in --plan --older-than --pre-hash --filter --log; do
+    echo "$help" | grep -- "$opt" >/dev/null && ok "snapraid supports $opt" || bad "snapraid --help lists no $opt"
+  done
+  if status_ok; then ok "snapraid status: no error detected"
+  else bad "snapraid status reports errors or an unexpected summary (last lines below)"
+       snapraid -c "$SNAPRAID_CONF" status 2>&1 | tail -n 8 | sed 's/^/     /'; fi
+  now=$(date +%s)
+  last() { awk -v w="$1" '$4 == w && $5 == "ok" { t = $1 } END { print t + 0 }' "$EVENT_FILE" 2>/dev/null || echo 0; }
+  s=$(last sync); c=$(last scrub)
+  [ "$s" -gt 0 ] && [ $((now - s)) -le $((MAX_SYNC_AGE_H * 3600)) ] \
+    && ok "last sync $(( (now - s) / 3600 )) h ago" || bad "no successful sync in the last $MAX_SYNC_AGE_H h ($EVENT_FILE)"
+  [ "$c" -gt 0 ] && [ $((now - c)) -le $((MAX_SCRUB_AGE_D * 86400)) ] \
+    && ok "last scrub $(( (now - c) / 86400 )) d ago" || bad "no successful scrub in the last $MAX_SCRUB_AGE_D d ($EVENT_FILE)"
+  crontab -l 2>/dev/null | grep -v '^#' | grep 'snapraid-run.sh' >/dev/null \
+    && ok "cron line present" || bad "no cron line for snapraid-run.sh (MOS UI cron jobs)"
+  crontab -l 2>/dev/null | grep -v '^#' | grep -v 'snapraid-run.sh' | grep -w snapraid >/dev/null \
+    && bad "another cron line runs snapraid directly" || true
+  [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ] && ok "Healthchecks settings present" || bad "HC_URL or HC_PING_KEY not set in $CONF_FILE"
+  [ "$fails" = 0 ] && { echo "all ok"; exit 0; }
+  echo "$fails check(s) failed"; exit 1
+fi
+
+# ---------------------------------------------------------------- --dry-run
+if [ "$MODE" = dry ]; then
+  if out=$(preflight); then echo "OK   preflight"; else echo "$out"; fi
+  scrub=no; { [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; } && scrub=yes
+  echo "would run: snapraid -c $SNAPRAID_CONF sync $SYNC_OPTS"
+  echo "would run a full scrub today: $scrub (SCRUB_DAY=$SCRUB_DAY): snapraid -c $SNAPRAID_CONF scrub -p full -o 0"
+  echo "changes since the last sync (snapraid diff, read-only):"
+  snapraid -c "$SNAPRAID_CONF" diff 2>&1 | tail -n 12 | sed 's/^/     /' || true   # diff exits non-zero when a sync is due
+  exit 0
+fi
+
+# ---------------------------------------------------------------- run / restore-test
+do_sync() {
+  hc sync /start
+  if out=$(preflight); then :; else
+    log "preflight failed, no sync: $(echo "$out" | tr '\n' ';')"; event sync fail preflight
+    hc sync /fail "$out"; return 1
+  fi
+  log "sync started"
+  rc=0
+  # shellcheck disable=SC2086
+  sr sync $SYNC_OPTS || rc=$?
+  if [ "$rc" = 0 ]; then log "sync ok"; event sync ok; hc sync "" "ok"; return 0; fi
+  log "sync failed (exit $rc), output in $LOG_FILE"; event sync fail "exit=$rc"
+  hc sync /fail "sync exit $rc; see $LOG_FILE"; return 1
+}
+do_scrub() {
+  hc scrub /start
+  log "full scrub started"
+  rc=0; sr scrub -p full -o 0 || rc=$?
+  if [ "$rc" = 0 ] && status_ok; then log "scrub ok"; event scrub ok; hc scrub "" "ok"; return 0; fi
+  log "scrub failed or found errors (exit $rc), output in $LOG_FILE"; event scrub fail "exit=$rc"
+  hc scrub /fail "scrub exit $rc or status reports errors; see $LOG_FILE"; return 1
+}
+
+if [ "$MODE" = run ]; then
+  rc=0
+  do_sync || rc=1
+  if [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; then
+    if [ "$rc" = 0 ]; then do_scrub || rc=1
+    else log "scrub skipped: the sync failed"; event scrub fail "sync-failed"; hc scrub /fail "skipped: sync failed"; fi
+  fi
+  cap_log; exit "$rc"
+fi
+
+# restore test: the lock is held throughout, so the nightly run can't sync the deletion away
+[ "$MODE" = restore ] || exit 1
+if out=$(preflight); then :; else echo "$out"; exit 1; fi
+name=; dir=
+if [ -n "$TEST_DISK" ]; then read -r name dir < <(data_disks | awk -v d="$TEST_DISK" '$1 == d') || true
+else read -r name dir < <(data_disks | head -1) || true; fi
+[ -n "${dir:-}" ] || { echo "FAIL data disk ${TEST_DISK:-?} not in $SNAPRAID_CONF"; exit 1; }
+rel=".home0ps-restore-test/test-$(date +%Y%m%d%H%M%S).bin"
+f="$dir/$rel"
+cleanup() { rm -f "$f"; rmdir "$dir/.home0ps-restore-test" 2>/dev/null || true; }
+trap 'cleanup' EXIT
+mkdir -p "$(dirname "$f")"
+head -c $((TEST_MB * 1024 * 1024)) /dev/urandom > "$f"
+sum=$(sha256sum "$f" | cut -d' ' -f1)
+log "restore test: wrote $TEST_MB MiB to disk $name ($rel), syncing"
+do_sync || { echo "FAIL sync before the test"; exit 1; }
+snapraid -c "$SNAPRAID_CONF" list 2>/dev/null | grep -F "$rel" >/dev/null \
+  || { echo "FAIL the test file is not in the array after the sync (excluded?)"; exit 1; }
+rm -f "$f"
+log "restore test: file deleted, running snapraid fix"
+rc=0; sr fix -f "/$rel" || rc=$?
+if [ -s "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$sum" ]; then
+  log "restore test: ok, file restored from parity with the same sha256"; event restore-test ok "disk=$name"
+  result=0; echo "OK   restore test: $TEST_MB MiB restored from parity on disk $name, sha256 matches"
+else
+  log "restore test: FAILED (fix exit $rc)"; event restore-test fail "disk=$name exit=$rc"
+  result=1; echo "FAIL restore test: file not restored or checksum differs (fix exit $rc, see $LOG_FILE)"
+fi
+cleanup; trap - EXIT
+log "restore test: removed the test file, syncing it out of parity"
+do_sync || result=1
+cap_log
+exit "$result"

@@ -1,0 +1,14 @@
+# /boot/config/home0ps/snapraid-run.conf: YOUR settings for snapraid-run.sh (host-local, not in git;
+# 600 root: HC_PING_KEY is a secret). Every line is optional; the script's defaults are shown.
+#SNAPRAID_CONF=/boot/config/snapraid/merger-nvme.conf
+#SCRUB_DAY=7                 # 1 = Monday ... 7 = Sunday
+#SYNC_OPTS=-h
+#MAX_SYNC_AGE_H=36
+#MAX_SCRUB_AGE_D=8
+#TEST_DISK=                  # default: the first data disk
+#TEST_MB=64
+#LOG_FILE=/var/log/snapraid-run.log
+#LOG_MAX_KB=1024
+#EVENT_FILE=/boot/config/home0ps/snapraid-run.events
+#HC_URL=https://healthchecks.<tailnet>.ts.net
+#HC_PING_KEY=                # project ping key; checks snapraid-sync-<host>, snapraid-scrub-<host>
