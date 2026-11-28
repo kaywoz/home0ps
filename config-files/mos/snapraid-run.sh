@@ -11,6 +11,8 @@
 # Via bash, because /boot on MOS doesn't allow executing files directly. 04:30 is after the MOS
 # Backup plugin (03:00) and the Scrutiny collector (03:00):
 #   30 4 * * *  bash /boot/config/home0ps/snapraid-run.sh
+# Weekly restore test (kaywoz, 2026-11-28), Wednesday after the nightly sync:
+#   30 5 * * 3  bash /boot/config/home0ps/snapraid-run.sh --restore-test
 #
 #   snapraid-run.sh                  sync; on SCRUB_DAY also a full scrub after the sync
 #   snapraid-run.sh --scrub          sync, then a full scrub, whatever the day
@@ -20,7 +22,8 @@
 #   snapraid-run.sh --dry-run        checks and `snapraid diff` only; changes nothing, no pings
 #   snapraid-run.sh --verify         read-only health report; exit 1 if anything fails
 #   snapraid-run.sh --restore-test   writes a test file, syncs, deletes it, restores it with
-#                                    `snapraid fix`, compares checksums, cleans up and syncs again
+#                                    `snapraid fix`, compares checksums, cleans up and syncs again;
+#                                    waits up to 2 h for a running sync; pings snapraid-restore-<host>
 #
 # Lives on the boot stick (kaywoz, 2026-11-28), so a missing pool still ends in a /fail ping.
 # Settings (host-local, not in git, 600 root): /boot/config/home0ps/snapraid-run.conf
@@ -36,6 +39,7 @@
 #                            it ran: 0 io and 0 data errors); the next pass picks up those files
 #   MAX_SYNC_AGE_H=36        --verify: newest successful sync at most this old
 #   MAX_SCRUB_AGE_D=8        --verify: newest successful scrub at most this old
+#   MAX_RESTORE_AGE_D=8      --verify: newest successful restore test at most this old
 #   TEST_DISK=               --restore-test: SnapRAID data disk name for the test file [first one]
 #   TEST_MB=64               --restore-test: test file size
 #   LOG_FILE=/var/log/snapraid-run.log         RAM, capped at LOG_MAX_KB [1024], full snapraid output
@@ -44,7 +48,8 @@
 #                            tailnet read from `tailscale status` at run time]
 #   HC_PING_KEY=             project ping key (a secret: conf file only, 600; from 1Password
 #                            op://home0ps/healthchecks-ping-key, written once from the admin Mac); checks
-#                            snapraid-sync-<host> and snapraid-scrub-<host> are created on the
+#                            snapraid-sync-<host>, snapraid-scrub-<host> and snapraid-restore-<host>
+#                            are created on the
 #                            first ping (?create=1)
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -59,7 +64,7 @@ case "${1:-}" in
   --dry-run) MODE=dry ;;
   --verify) MODE=verify ;;
   --restore-test) MODE=restore ;;
-  -h|--help) sed -n '2,48p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,53p' "$0"; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
 
@@ -73,6 +78,7 @@ SNAPRAID_CONF="${SNAPRAID_CONF:-/boot/config/snapraid/merger-nvme.conf}"
 SCRUB_DAY="${SCRUB_DAY:-7}"; SYNC_OPTS="${SYNC_OPTS:--h}"
 STOP_CONTAINERS="${STOP_CONTAINERS-kr-ccp-timemachine-0101 kr-ccp-rustfs-0101}"; SYNC_RETRIES="${SYNC_RETRIES:-1}"
 MAX_SYNC_AGE_H="${MAX_SYNC_AGE_H:-36}"; MAX_SCRUB_AGE_D="${MAX_SCRUB_AGE_D:-8}"
+MAX_RESTORE_AGE_D="${MAX_RESTORE_AGE_D:-8}"
 TEST_DISK="${TEST_DISK:-}"; TEST_MB="${TEST_MB:-64}"
 LOG_FILE="${LOG_FILE:-/var/log/snapraid-run.log}"; LOG_MAX_KB="${LOG_MAX_KB:-1024}"
 EVENT_FILE="${EVENT_FILE:-/boot/config/home0ps/snapraid-run.events}"
@@ -184,7 +190,10 @@ status_ok() {
 
 mkdir -p "$STATE_DIR"
 exec 9>"$STATE_DIR/lock"   # one run at a time; snapraid runs in the foreground and never outlives us
-if ! flock -n 9; then
+if [ "$MODE" = restore ]; then   # scheduled after the nightly sync: wait for it instead of skipping
+  flock -w 7200 9 || { log "restore test: lock still held after 2 h, giving up"; event restore-test fail lock
+                       hc restore /fail "lock held for 2 h"; exit 1; }
+elif ! flock -n 9; then
   [ "$MODE" = verify ] || [ "$MODE" = dry ] || { log "another run holds the lock, skipping"; exit 0; }
 fi
 
@@ -205,11 +214,15 @@ if [ "$MODE" = verify ]; then
        snapraid -c "$SNAPRAID_CONF" status 2>&1 | tail -n 8 | sed 's/^/     /'; fi
   now=$(date +%s)
   last() { awk -v w="$1" '$4 == w && $5 == "ok" { t = $1 } END { print t + 0 }' "$EVENT_FILE" 2>/dev/null || echo 0; }
-  s=$(last sync); c=$(last scrub)
+  s=$(last sync); c=$(last scrub); t=$(last restore-test)
   [ "$s" -gt 0 ] && [ $((now - s)) -le $((MAX_SYNC_AGE_H * 3600)) ] \
     && ok "last sync $(( (now - s) / 3600 )) h ago" || bad "no successful sync in the last $MAX_SYNC_AGE_H h ($EVENT_FILE)"
   [ "$c" -gt 0 ] && [ $((now - c)) -le $((MAX_SCRUB_AGE_D * 86400)) ] \
     && ok "last scrub $(( (now - c) / 86400 )) d ago" || bad "no successful scrub in the last $MAX_SCRUB_AGE_D d ($EVENT_FILE)"
+  [ "$t" -gt 0 ] && [ $((now - t)) -le $((MAX_RESTORE_AGE_D * 86400)) ] \
+    && ok "last restore test $(( (now - t) / 86400 )) d ago" || bad "no successful restore test in the last $MAX_RESTORE_AGE_D d ($EVENT_FILE)"
+  crontab -l 2>/dev/null | grep -v '^#' | grep 'snapraid-run.sh --restore-test' >/dev/null \
+    && ok "restore-test cron line present" || bad "no cron line for snapraid-run.sh --restore-test (MOS UI cron jobs)"
   crontab -l 2>/dev/null | grep -v '^#' | grep 'snapraid-run.sh' >/dev/null \
     && ok "cron line present" || bad "no cron line for snapraid-run.sh (MOS UI cron jobs)"
   crontab -l 2>/dev/null | grep -v '^#' | grep -v 'snapraid-run.sh' | grep -w snapraid >/dev/null \
@@ -287,11 +300,13 @@ fi
 
 # restore test: the lock is held throughout, so the nightly run can't sync the deletion away
 [ "$MODE" = restore ] || exit 1
-if out=$(preflight); then :; else echo "$out"; exit 1; fi
+rfail() { echo "FAIL $1"; log "restore test: FAILED: $1"; event restore-test fail "$2"; hc restore /fail "$1"; exit 1; }
+hc restore /start
+if out=$(preflight); then :; else rfail "$(echo "$out" | tr '\n' ';')" preflight; fi
 name=; dir=
 if [ -n "$TEST_DISK" ]; then read -r name dir < <(data_disks | awk -v d="$TEST_DISK" '$1 == d') || true
 else read -r name dir < <(data_disks | head -1) || true; fi
-[ -n "${dir:-}" ] || { echo "FAIL data disk ${TEST_DISK:-?} not in $SNAPRAID_CONF"; exit 1; }
+[ -n "${dir:-}" ] || rfail "data disk ${TEST_DISK:-?} not in $SNAPRAID_CONF" no-disk
 rel=".home0ps-restore-test/test-$(date +%Y%m%d%H%M%S).bin"
 f="$dir/$rel"
 cleanup() { rm -f "$f"; rmdir "$dir/.home0ps-restore-test" 2>/dev/null || true; }
@@ -301,9 +316,9 @@ mkdir -p "$(dirname "$f")"
 head -c $((TEST_MB * 1024 * 1024)) /dev/urandom > "$f"
 sum=$(sha256sum "$f" | cut -d' ' -f1)
 log "restore test: wrote $TEST_MB MiB to disk $name ($rel), syncing"
-do_sync || { echo "FAIL sync before the test"; exit 1; }
+do_sync || rfail "sync before the test failed" sync
 snapraid -c "$SNAPRAID_CONF" list 2>/dev/null | grep -F "$rel" >/dev/null \
-  || { echo "FAIL the test file is not in the array after the sync (excluded?)"; exit 1; }
+  || rfail "the test file is not in the array after the sync (excluded?)" not-listed
 rm -f "$f"
 log "restore test: file deleted, running snapraid fix"
 rc=0; sr fix -f "/$rel" || rc=$?
@@ -317,5 +332,7 @@ fi
 cleanup; CLEANUP=:
 log "restore test: removed the test file, syncing it out of parity"
 do_sync || result=1
+if [ "$result" = 0 ]; then hc restore "" "ok: $TEST_MB MiB restored from parity on disk $name"
+else hc restore /fail "restore failed or the clean-up sync failed; see $LOG_FILE"; fi
 start_writers; cap_log
 exit "$result"

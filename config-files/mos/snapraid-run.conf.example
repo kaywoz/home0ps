@@ -7,6 +7,7 @@
 #SYNC_RETRIES=1
 #MAX_SYNC_AGE_H=36
 #MAX_SCRUB_AGE_D=8
+#MAX_RESTORE_AGE_D=8
 #TEST_DISK=                  # default: the first data disk
 #TEST_MB=64
 #LOG_FILE=/var/log/snapraid-run.log
