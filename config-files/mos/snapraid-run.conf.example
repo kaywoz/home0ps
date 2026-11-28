@@ -10,5 +10,5 @@
 #LOG_FILE=/var/log/snapraid-run.log
 #LOG_MAX_KB=1024
 #EVENT_FILE=/boot/config/home0ps/snapraid-run.events
-#HC_URL=https://healthchecks.<tailnet>.ts.net
-#HC_PING_KEY=                # project ping key; checks snapraid-sync-<host>, snapraid-scrub-<host>
+#HC_URL=                     # default: https://healthchecks.<tailnet>.ts.net, tailnet read at run time
+HC_PING_KEY=                 # from op://home0ps/healthchecks-ping-key, written from the admin Mac
