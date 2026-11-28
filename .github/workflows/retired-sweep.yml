@@ -1,0 +1,63 @@
+# Weekly: lists every reference to a retired asset or design on main and in open issues
+# (.github/retired.yml, CLAUDE.md §5 "Retired references") in one tracking issue, the cleanup
+# backlog. Opens it when there are hits, updates it each week, closes it at zero.
+name: retired references (weekly sweep)
+
+on:
+  schedule:
+    - cron: "17 5 * * 2" # Tuesdays 05:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: retired-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sweep main and open issues, update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TITLE='Retired references: cleanup backlog'
+          MARK='<!-- retired-sweep -->'
+          rc=0; tree=$(python3 -I .github/retired/check.py tree) || rc=$?
+          [ "$rc" -le 1 ] || exit "$rc"
+          gh api --paginate "repos/$REPO/issues?state=open&per_page=100" | jq -s 'add // []' > issues.json
+          track=$(jq -r --arg m "$MARK" '[.[] | select(.pull_request | not) | select((.body // "") | contains($m))][0].number // empty' issues.json)
+          echo '[]' > texts.json
+          for n in $(jq -r --arg m "$MARK" '.[] | select(.pull_request | not) | select((.body // "") | contains($m) | not) | .number' issues.json); do
+            gh api "repos/$REPO/issues/$n" > i.json
+            gh api --paginate "repos/$REPO/issues/$n/comments" | jq -s 'add // []' > c.json
+            jq --slurpfile i i.json --slurpfile c c.json --arg n "$n" '. +
+              [{label: ("#" + $n), text: ($i[0].title + "\n" + ($i[0].body // ""))}] +
+              [$c[0][] | select(.user.type != "Bot") | {label: ("#" + $n + " comment " + (.id|tostring)), text: (.body // "")}]' \
+              texts.json > t.json && mv t.json texts.json
+          done
+          rc=0; issues=$(python3 -I .github/retired/check.py json texts.json) || rc=$?
+          [ "$rc" -le 1 ] || exit "$rc"
+          if [ -z "$tree$issues" ]; then
+            if [ -n "$track" ]; then
+              gh api -X PATCH "repos/$REPO/issues/$track" -f state=closed -f state_reason=completed > /dev/null
+              gh api "repos/$REPO/issues/$track/comments" -f body="No retired references left on main or in open issues." > /dev/null
+            fi
+            exit 0
+          fi
+          body=$(printf '%s\nWeekly sweep for retired references (.github/retired.yml, CLAUDE.md §5), %s. Clean up one area per PR; this issue closes itself at zero.\n\n## main (%s)\n```text\n%s\n```\n\n## Open issues (%s)\n```text\n%s\n```\n' \
+            "$MARK" "$(date -u +%F)" \
+            "$(printf '%s' "$tree" | grep -c . || true)" "${tree:-none}" \
+            "$(printf '%s' "$issues" | grep -c . || true)" "${issues:-none}")
+          if [ -n "$track" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$track" -f body="$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues" -f title="$TITLE" -f body="$body" > /dev/null
+          fi

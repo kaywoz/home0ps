@@ -1,0 +1,38 @@
+# Fails a PR whose added lines, title or body name a retired asset or design (.github/retired.yml,
+# CLAUDE.md §5 "Retired references"). Read-only. Untrusted PR text reaches the script through env
+# and a file only, never through the shell command line.
+name: retired references (PR)
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retired-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Added lines, title and body
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 -I .github/retired/check.py diff "$BASE" || rc=1
+          printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | python3 -I .github/retired/check.py text "PR text" || rc=1
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Retired references found (above). Name what replaced them (.github/retired.yml), or mark a history note with 'retired'/'archived'."
+          fi
+          exit "$rc"

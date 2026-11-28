@@ -1,0 +1,41 @@
+# Retired assets and designs (CLAUDE.md §5, "Retired references"). New text in PRs, issues, code
+# and docs never names them. The change that retires an asset or a design adds its terms here.
+# Checked by .github/retired/check.py: in PRs (added lines, title, body), in issues and comments,
+# weekly across main and open issues, and by the Claude Code hook .claude/hooks/retired-guard.sh.
+# Not checked: archive/, MISTAKES.md, this file, .github/retired/, and any line that says
+# retire/retired or archive/archived (history notes such as "earlier on X, retired").
+#
+# Format, one entry per term (simple YAML: scalars only, single-quote regexes):
+#   - term: regex, case-insensitive
+#     retired: YYYY-MM-DD
+#     instead: what to name instead
+#     issue: tracking issue number
+
+- term: '\bdockhand\b'
+  retired: 2026-11-28
+  instead: Arcane on the homenas (CLAUDE.md §8)
+  issue: 406
+- term: '\bhawser\b'
+  retired: 2026-11-28
+  instead: nothing (no remote Docker agents; Arcane manages only the homenas)
+  issue: 406
+- term: '\blogtide\b'
+  retired: 2026-11-28
+  instead: nothing (removed); the logging plan is #180
+  issue: 180
+- term: '\bapps vm\b|\bapps-vm\b'
+  retired: 2026-11-28
+  instead: the homenas apps stack
+  issue: 406
+- term: '\binfra vm\b|\binfra-vm\b'
+  retired: 2026-11-28
+  instead: the homenas infra stack
+  issue: 406
+- term: '\bmedia lxc\b|\bmedia-lxc\b'
+  retired: 2026-11-28
+  instead: the homenas media stack
+  issue: 406
+- term: '\brpi\b|\braspberry pi\b'
+  retired: 2026-11-28
+  instead: the monitoring host (CWWK N305, Ubuntu)
+  issue: 404

@@ -155,6 +155,14 @@ merge pipelines or hand one job another area's credentials.
   missing and the task needs it, tell kaywoz the smallest scope/permission
   set that works and let him decide. Don't refuse to widen; don't
   over-widen either.
+- **Retired references** (kaywoz, 2026-11-28): retired assets and designs
+  are listed in `.github/retired.yml`. New PRs, issues, commits, code and
+  docs never name them; name what replaced them. The change that retires
+  an asset or redesigns something on the go adds its terms to the list in
+  the same PR (or the next one, when the decision was made in chat). Only
+  `archive/`, `MISTAKES.md` and lines marked "retired"/"archived" may keep
+  them. Checked by the Claude Code hook `retired-guard.sh`, CI on PRs and
+  issues, and a weekly sweep whose tracking issue is the cleanup backlog.
 
 ## 6. Plans and task lists
 
