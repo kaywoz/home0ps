@@ -14,6 +14,9 @@
 #
 #   snapraid-run.sh                  sync; on SCRUB_DAY also a full scrub after the sync
 #   snapraid-run.sh --scrub          sync, then a full scrub, whatever the day
+#   snapraid-run.sh --init           first sync of a new array: runs only while no content file
+#                                    exists; normal runs refuse a missing parity or content file,
+#                                    so a lost disk is never mistaken for a new array
 #   snapraid-run.sh --dry-run        checks and `snapraid diff` only; changes nothing, no pings
 #   snapraid-run.sh --verify         read-only health report; exit 1 if anything fails
 #   snapraid-run.sh --restore-test   writes a test file, syncs, deletes it, restores it with
@@ -43,14 +46,15 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 trap 'rc=$?; echo "snapraid-run: failed at line $LINENO (exit $rc)" >&2' ERR
 
 CONF_FILE="${SNAPRAID_RUN_CONF:-/boot/config/home0ps/snapraid-run.conf}"
-MODE=run; FORCE_SCRUB=0
+MODE=run; FORCE_SCRUB=0; INIT=0
 case "${1:-}" in
   "") ;;
   --scrub) FORCE_SCRUB=1 ;;
+  --init) INIT=1 ;;
   --dry-run) MODE=dry ;;
   --verify) MODE=verify ;;
   --restore-test) MODE=restore ;;
-  -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
 
@@ -119,10 +123,14 @@ preflight() {
   done < <(data_disks)
   while read -r f; do
     on_disk "$(dirname "$f")" || { echo "FAIL parity folder $(dirname "$f") is not on a mounted disk"; n=$((n + 1)); }
-    [ -s "$f" ] || { echo "FAIL parity file $f missing or empty"; n=$((n + 1)); }
+    [ "$INIT" = 1 ] || [ -s "$f" ] || { echo "FAIL parity file $f missing or empty (new array: --init)"; n=$((n + 1)); }
   done < <(parity_files)
   while read -r f; do
-    [ -s "$f" ] || { echo "FAIL content file $f missing or empty"; n=$((n + 1)); }
+    if [ "$INIT" = 1 ]; then
+      [ ! -s "$f" ] || { echo "FAIL --init refused: content file $f exists, this array was synced before"; n=$((n + 1)); }
+    else
+      [ -s "$f" ] || { echo "FAIL content file $f missing or empty (new array: --init)"; n=$((n + 1)); }
+    fi
   done < <(content_files)
   # 2.backup is copy 1 of the backup chain: it must never be excluded (#255, #438)
   if grep -E '^[[:space:]]*exclude[[:space:]]+/?2\.backup' "$SNAPRAID_CONF" >/dev/null; then
@@ -222,7 +230,7 @@ do_scrub() {
 if [ "$MODE" = run ]; then
   rc=0
   do_sync || rc=1
-  if [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; then
+  if [ "$INIT" = 0 ] && { [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; }; then
     if [ "$rc" = 0 ]; then do_scrub || rc=1
     else log "scrub skipped: the sync failed"; event scrub fail "sync-failed"; hc scrub /fail "skipped: sync failed"; fi
   fi
