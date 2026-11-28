@@ -26,7 +26,7 @@
 # Settings (host-local, not in git, 600 root): /boot/config/home0ps/snapraid-run.conf
 # (override with SNAPRAID_RUN_CONF=<file>). Defaults in brackets:
 #   SNAPRAID_CONF=/boot/config/snapraid/merger-nvme.conf
-#   SCRUB_DAY=7              day of the week for the full scrub, 1 = Monday ... 7 = Sunday
+#   SCRUB_DAY=7              day of the week for the full scrub (`scrub -p full`), 1 = Monday ... 7 = Sunday
 #   SYNC_OPTS=-h             extra sync options; -h (pre-hash) re-reads new data before it goes into
 #                            parity, a guard against RAM errors on a box without ECC
 #   STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"
@@ -197,7 +197,7 @@ if [ "$MODE" = verify ]; then
   out=$(preflight) || fails=$((fails + $?))
   [ -n "$out" ] && echo "$out" || ok "pool and parity mounted, parity and content files present, 2.backup not excluded"
   help=$(snapraid --help 2>&1 || true)
-  for opt in --plan --older-than --pre-hash --filter --log; do
+  for opt in --plan --pre-hash --filter --log; do
     echo "$help" | grep -- "$opt" >/dev/null && ok "snapraid supports $opt" || bad "snapraid --help lists no $opt"
   done
   if status_ok; then ok "snapraid status: no error detected"
@@ -233,7 +233,7 @@ if [ "$MODE" = dry ]; then
   scrub=no; { [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; } && scrub=yes
   echo "would stop while SnapRAID runs (if running): ${STOP_CONTAINERS:-none}"
   echo "would run: snapraid -c $SNAPRAID_CONF sync $SYNC_OPTS (again up to $SYNC_RETRIES time(s) on soft errors only)"
-  echo "would run a full scrub today: $scrub (SCRUB_DAY=$SCRUB_DAY): snapraid -c $SNAPRAID_CONF scrub -p full -o 0"
+  echo "would run a full scrub today: $scrub (SCRUB_DAY=$SCRUB_DAY): snapraid -c $SNAPRAID_CONF scrub -p full"
   echo "changes since the last sync (snapraid diff, read-only):"
   snapraid -c "$SNAPRAID_CONF" diff 2>&1 | tail -n 12 | sed 's/^/     /' || true   # diff exits non-zero when a sync is due
   exit 0
@@ -264,7 +264,7 @@ do_sync() {
 do_scrub() {
   hc scrub /start
   log "full scrub started"
-  rc=0; sr scrub -p full -o 0 || rc=$?
+  rc=0; sr scrub -p full || rc=$?
   if [ "$rc" = 0 ] && status_ok; then log "scrub ok"; event scrub ok; hc scrub "" "ok"; return 0; fi
   log "scrub failed or found errors (exit $rc), output in $LOG_FILE"; event scrub fail "exit=$rc"
   hc scrub /fail "scrub exit $rc or status reports errors; see $LOG_FILE"; return 1
