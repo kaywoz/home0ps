@@ -3,6 +3,8 @@
 #SNAPRAID_CONF=/boot/config/snapraid/merger-nvme.conf
 #SCRUB_DAY=7                 # 1 = Monday ... 7 = Sunday
 #SYNC_OPTS=-h
+#STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"   # empty = stop nothing
+#SYNC_RETRIES=1
 #MAX_SYNC_AGE_H=36
 #MAX_SCRUB_AGE_D=8
 #TEST_DISK=                  # default: the first data disk

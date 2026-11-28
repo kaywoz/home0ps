@@ -29,6 +29,11 @@
 #   SCRUB_DAY=7              day of the week for the full scrub, 1 = Monday ... 7 = Sunday
 #   SYNC_OPTS=-h             extra sync options; -h (pre-hash) re-reads new data before it goes into
 #                            parity, a guard against RAM errors on a box without ECC
+#   STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"
+#                            containers that write into the array: stopped (if running) for the
+#                            sync and the scrub, started again afterwards, also on failure
+#   SYNC_RETRIES=1           sync again when a sync ends with soft errors only (files changed while
+#                            it ran: 0 io and 0 data errors); the next pass picks up those files
 #   MAX_SYNC_AGE_H=36        --verify: newest successful sync at most this old
 #   MAX_SCRUB_AGE_D=8        --verify: newest successful scrub at most this old
 #   TEST_DISK=               --restore-test: SnapRAID data disk name for the test file [first one]
@@ -54,7 +59,7 @@ case "${1:-}" in
   --dry-run) MODE=dry ;;
   --verify) MODE=verify ;;
   --restore-test) MODE=restore ;;
-  -h|--help) sed -n '2,43p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,48p' "$0"; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
 
@@ -66,6 +71,7 @@ if [ -r "$CONF_FILE" ]; then
 fi
 SNAPRAID_CONF="${SNAPRAID_CONF:-/boot/config/snapraid/merger-nvme.conf}"
 SCRUB_DAY="${SCRUB_DAY:-7}"; SYNC_OPTS="${SYNC_OPTS:--h}"
+STOP_CONTAINERS="${STOP_CONTAINERS-kr-ccp-timemachine-0101 kr-ccp-rustfs-0101}"; SYNC_RETRIES="${SYNC_RETRIES:-1}"
 MAX_SYNC_AGE_H="${MAX_SYNC_AGE_H:-36}"; MAX_SCRUB_AGE_D="${MAX_SCRUB_AGE_D:-8}"
 TEST_DISK="${TEST_DISK:-}"; TEST_MB="${TEST_MB:-64}"
 LOG_FILE="${LOG_FILE:-/var/log/snapraid-run.log}"; LOG_MAX_KB="${LOG_MAX_KB:-1024}"
@@ -142,6 +148,32 @@ preflight() {
 # run one snapraid command, output to the log; returns snapraid's exit code
 sr() { snapraid -c "$SNAPRAID_CONF" "$@" >> "$LOG_FILE" 2>&1; }
 
+# writers: containers that change files in the array are stopped while SnapRAID runs
+STOPPED=""
+stop_writers() {
+  [ -n "$STOP_CONTAINERS" ] || return 0
+  command -v docker >/dev/null 2>&1 || { log "docker not found: writers not stopped"; return 0; }
+  local c
+  for c in $STOP_CONTAINERS; do
+    [ "$(docker inspect -f '{{.State.Running}}' "$c" 2>/dev/null || true)" = true ] || continue
+    if docker stop -t 60 "$c" >/dev/null 2>&1; then STOPPED="$STOPPED $c"; log "stopped $c"
+    else log "could not stop $c: running SnapRAID anyway (a retry covers changed files)"; fi
+  done
+}
+start_writers() {
+  local c
+  for c in $STOPPED; do
+    if docker start "$c" >/dev/null 2>&1; then log "started $c"
+    else log "could not start $c"; event writer fail "start=$c"; fi
+  done
+  STOPPED=""
+}
+# a sync that failed only because files changed while it ran: soft errors, 0 io, 0 data errors
+soft_only() {
+  grep -E '^[[:space:]]*[1-9][0-9]* soft errors' "$1" >/dev/null \
+    && grep -E '^[[:space:]]*0 io errors' "$1" >/dev/null && grep -E '^[[:space:]]*0 data errors' "$1" >/dev/null
+}
+
 # `snapraid status` has to report no errors (wording from the SnapRAID manual; --verify prints the
 # line it found, so a change in a later release shows up there)
 status_ok() {
@@ -182,6 +214,9 @@ if [ "$MODE" = verify ]; then
     && ok "cron line present" || bad "no cron line for snapraid-run.sh (MOS UI cron jobs)"
   crontab -l 2>/dev/null | grep -v '^#' | grep -v 'snapraid-run.sh' | grep -w snapraid >/dev/null \
     && bad "another cron line runs snapraid directly" || true
+  for c in $STOP_CONTAINERS; do
+    docker inspect "$c" >/dev/null 2>&1 && ok "STOP_CONTAINERS: $c exists" || bad "STOP_CONTAINERS: no container $c"
+  done
   [ -n "$HC_URL" ] && ok "Healthchecks URL $HC_URL" || bad "no HC_URL: not set in $CONF_FILE and tailscale gave no MagicDNS suffix"
   [ -n "$HC_PING_KEY" ] && ok "HC_PING_KEY present" || bad "HC_PING_KEY not set in $CONF_FILE"
   if [ -n "$HC_URL" ]; then
@@ -196,7 +231,8 @@ fi
 if [ "$MODE" = dry ]; then
   if out=$(preflight); then echo "OK   preflight"; else echo "$out"; fi
   scrub=no; { [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; } && scrub=yes
-  echo "would run: snapraid -c $SNAPRAID_CONF sync $SYNC_OPTS"
+  echo "would stop while SnapRAID runs (if running): ${STOP_CONTAINERS:-none}"
+  echo "would run: snapraid -c $SNAPRAID_CONF sync $SYNC_OPTS (again up to $SYNC_RETRIES time(s) on soft errors only)"
   echo "would run a full scrub today: $scrub (SCRUB_DAY=$SCRUB_DAY): snapraid -c $SNAPRAID_CONF scrub -p full -o 0"
   echo "changes since the last sync (snapraid diff, read-only):"
   snapraid -c "$SNAPRAID_CONF" diff 2>&1 | tail -n 12 | sed 's/^/     /' || true   # diff exits non-zero when a sync is due
@@ -211,10 +247,17 @@ do_sync() {
     hc sync /fail "$out"; return 1
   fi
   log "sync started"
-  rc=0
-  # shellcheck disable=SC2086
-  sr sync $SYNC_OPTS || rc=$?
-  if [ "$rc" = 0 ]; then log "sync ok"; event sync ok; hc sync "" "ok"; return 0; fi
+  local try=0 out_f="$STATE_DIR/sync.out"
+  while :; do
+    rc=0
+    # shellcheck disable=SC2086
+    snapraid -c "$SNAPRAID_CONF" sync $SYNC_OPTS > "$out_f" 2>&1 || rc=$?
+    cat "$out_f" >> "$LOG_FILE"
+    [ "$rc" = 0 ] && break
+    soft_only "$out_f" && [ "$try" -lt "$SYNC_RETRIES" ] || break
+    try=$((try + 1)); log "sync ended with soft errors only (files changed while it ran): syncing again ($try/$SYNC_RETRIES)"
+  done
+  if [ "$rc" = 0 ]; then log "sync ok"; event sync ok "retries=$try"; hc sync "" "ok, retries $try"; return 0; fi
   log "sync failed (exit $rc), output in $LOG_FILE"; event sync fail "exit=$rc"
   hc sync /fail "sync exit $rc; see $LOG_FILE"; return 1
 }
@@ -227,14 +270,19 @@ do_scrub() {
   hc scrub /fail "scrub exit $rc or status reports errors; see $LOG_FILE"; return 1
 }
 
+CLEANUP=:
+trap '$CLEANUP; start_writers' EXIT   # containers come back whatever happens
+trap 'exit 143' TERM; trap 'exit 130' INT
+
 if [ "$MODE" = run ]; then
   rc=0
+  stop_writers
   do_sync || rc=1
   if [ "$INIT" = 0 ] && { [ "$FORCE_SCRUB" = 1 ] || [ "$(date +%u)" = "$SCRUB_DAY" ]; }; then
     if [ "$rc" = 0 ]; then do_scrub || rc=1
     else log "scrub skipped: the sync failed"; event scrub fail "sync-failed"; hc scrub /fail "skipped: sync failed"; fi
   fi
-  cap_log; exit "$rc"
+  start_writers; cap_log; exit "$rc"
 fi
 
 # restore test: the lock is held throughout, so the nightly run can't sync the deletion away
@@ -247,7 +295,8 @@ else read -r name dir < <(data_disks | head -1) || true; fi
 rel=".home0ps-restore-test/test-$(date +%Y%m%d%H%M%S).bin"
 f="$dir/$rel"
 cleanup() { rm -f "$f"; rmdir "$dir/.home0ps-restore-test" 2>/dev/null || true; }
-trap 'cleanup' EXIT
+CLEANUP=cleanup
+stop_writers
 mkdir -p "$(dirname "$f")"
 head -c $((TEST_MB * 1024 * 1024)) /dev/urandom > "$f"
 sum=$(sha256sum "$f" | cut -d' ' -f1)
@@ -265,8 +314,8 @@ else
   log "restore test: FAILED (fix exit $rc)"; event restore-test fail "disk=$name exit=$rc"
   result=1; echo "FAIL restore test: file not restored or checksum differs (fix exit $rc, see $LOG_FILE)"
 fi
-cleanup; trap - EXIT
+cleanup; CLEANUP=:
 log "restore test: removed the test file, syncing it out of parity"
 do_sync || result=1
-cap_log
+start_writers; cap_log
 exit "$result"
