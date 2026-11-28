@@ -319,3 +319,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the rule draft covered order and length only; it said nothing about the form of a step, so file-and-instruction steps passed.
 - **Fix applied:** both steps rewritten as one-liners (key read with `read -s`, periods set through the Healthchecks API).
 - **Rule going forward:** CLAUDE.md §9 chat: every **Do** step that changes a host or service is a copy-paste one-liner; a click path only where no CLI or API exists.
+
+### 2026-11-28 — workflows (unprobed gh command)
+
+- **Trigger:** wrong assumption
+- **What happened:** Claude handed kaywoz `gh workflow run retired-sweep.yml` for the Mac; it failed with HTTP 403, because the Mac's fine-grained token has no Actions write permission.
+- **Root cause:** didn't probe the command with the token it would run under (CLAUDE.md §5) before handing it over.
+- **Fix applied:** the run was started from the session's GitHub connection instead.
+- **Rule going forward:** a `gh` command for kaywoz's Mac that writes (workflow runs, issues, projects) states the permission it needs; if it can't be probed, run it from the session or give the web click path.
