@@ -222,39 +222,20 @@ change explicitly if one no longer fits.
   `AllowMultiHost` off. No multi-host Cockpit hub: it would hold SSH to every
   host and share one browser origin across them. The Mac mini is the home
   admin workstation.
-- **Logical management portals** (Docker UIs, deployers: e.g. Dockhand,
-  Arcane, `h0ps-tern`) may manage other hosts if they keep to the other
+- **Logical management portals** (Docker UIs, deployers: e.g. Arcane,
+  `h0ps-tern`) may manage other hosts if they keep to the other
   axioms here: same zone only (never lab ↔ home), never the monitoring host
   or backup targets, run on a host at least as trusted as the hosts they
   manage, UI only via their Tailscale Service with own auth (prefer
   OIDC + MFA), one grant per flow, logged, own security-summary entry.
-- **Exception — Dockhand** *(provisional, part of kaywoz/home0ps#174; may be
-  revisited)*: one central Docker UI per zone.
-  - **Dockhand-home** runs in the infra VM (VLAN 24, tier 0) and manages **only** its
-    own VM (**full Docker socket** — a write-enabled proxy adds no real
-    protection for a management tool; kaywoz, 2026-11-08), and through
-    Hawser (standard mode, token, tcp:2376 over the tailnet) the apps VM and
-    the media LXC — so it is ≈ root on those hosts (accepted). Hawser runs
-    only on the infra VM, apps VM and media LXC unless kaywoz says otherwise:
-    **not the homenas** (kaywoz, 2026-11-09), **never the monitoring
-    host** (backup copy 1 stays outside central control) and **never lab
-    agents**.
-    **Retires with the homenas Docker migration** (kaywoz, 2026-11-17,
-    kaywoz/home0ps#320): Dockhand-home, its Hawser agents and their grants
-    go with the infra VM, apps VM and media LXC. Don't extend it to new
-    home hosts meanwhile.
-  - **Arcane on the homenas** (kaywoz, 2026-11-19, kaywoz/home0ps#352)
-    replaces it there: the homenas's Docker UI and git-sync deployer, in
-    the infra stack, with the **full local socket** (≈ root on the box,
-    accepted). It manages **only the homenas**: no Arcane agents on other
-    hosts. Git sync is pull-only from `main`, no webhook. The MOS UI stays
-    the hardware portal and runs the infra stack itself.
-  - **Dockhand-lab** runs next to Xen Orchestra in the **lab management
-    VM on dedicated lab hardware** (VLAN 21, not on the MOS host) and
-    manages lab containers only; lab-facing management never runs on home
-    hardware.
-  - All are tier 0 for their zone: UI only via their Tailscale Services,
-    own auth (prefer OIDC + MFA), logged, own security-summary entry.
+- **Arcane on the homenas** (kaywoz, 2026-11-19, kaywoz/home0ps#352):
+  the homenas's Docker UI and git-sync deployer, in the infra stack, with
+  the **full local socket** (≈ root on the box, accepted). It manages
+  **only the homenas**: no Arcane agents on other hosts. Git sync is
+  pull-only from `main`, no webhook. The MOS UI stays the hardware portal
+  and runs the infra stack itself. Tier 0: UI only via its Tailscale
+  Service, own auth (prefer OIDC + MFA), logged, own security-summary
+  entry.
 - **Names:** [`NAMING.md`](NAMING.md) — physical hardware gets a `-y`
   name (never in git); everything logical is
   `<site>-<type><platform><env>-<service>-<GGMM>`, e.g. `kr-ccp-gatus-0101`,
@@ -264,7 +245,22 @@ change explicitly if one no longer fits.
   for what it does (e.g. `h0ps-tern`; NAMING.md).
   Accounts that move data (backup clients, sync jobs) are always
   `mover@<hostname>` (kaywoz, 2026-11-26); the hostname is read on the
-  host at run time, so it never lands in git.
+  host at run time, so it never lands in git. Managed storage (a Storage
+  Box, an S3 bucket) is `<site>-sto-<service>-<GGMM>`, e.g.
+  `he-sto-storagebox-0101`, `st-sto-s3-0101` (kaywoz, 2026-11-28).
+- **Backups** (kaywoz, 2026-11-28, kaywoz/home0ps#255):
+  - The **monitoring host is always a source, never a backup target**.
+    The **homenas is source and target**.
+  - **Every backup copy is encrypted, except media.** rsync may copy files
+    anywhere; for backups it only copies or moves encrypted data, or media.
+  - Tools: Kopia (append-only `mover@<hostname>` clients of the homenas
+    Kopia server), rsync, rclone.
+  - The chain: **copy 1** `2.backup` on the homenas pool (Kopia
+    repository, Time Machine, the homenas's own backups; snapshot by
+    SnapRAID) → **copy 2** rsync to the external SSD backup DAS →
+    **copy 3** rclone to the Hetzner Storage Box
+    (`he-sto-storagebox-0101`) → **copy 4** rclone of archive pieces to
+    Storadera S3 (`st-sto-s3-0101`).
 - **Host steps ship as a script** (kaywoz, 2026-11-19): re-runnable, in
   `config-files/<platform>/`, with `--dry-run` and `--verify`. A doc lists
   only what can't be scripted (UI clicks, first logins).
@@ -294,9 +290,8 @@ change explicitly if one no longer fits.
   it may write to `svc:kopia` on the homenas, append-only (Kopia ACL: no
   delete), its own snapshots only. Its only write flow outward.
 - **Logs:** journald everywhere (Docker `journald` driver), persistent and
-  sealed, kept on each host (`config-files/logging/`). Off-box shipping
-  (Fluent Bit → LogTide) is benched (kaywoz, 2026-11-02, kaywoz/home0ps#207;
-  config in `archive/`); kaywoz/home0ps#180 is the planned replacement.
+  sealed, kept on each host (`config-files/logging/`). No off-box shipping
+  today; kaywoz/home0ps#180 is the planned design.
 - **Alerting → Slack** (cloud, so delivery doesn't depend on the monitoring
   host). No ntfy, no Discord.
 - **Security summaries:** global [`SECURITY.md`](SECURITY.md) plus

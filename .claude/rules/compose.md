@@ -27,9 +27,8 @@ Moved from `CLAUDE.md` unchanged, except one cross-reference.
   script. No top-level `volumes:`. One tree per host to back up and restore;
   nothing hidden under `/var/lib/docker`.
 - **Docker socket:** only `tecnativa/docker-socket-proxy` mounts it
-  (`POST=0`); consumers use `DOCKER_HOST=tcp://…:2375`. Exceptions:
-  Dockhand-home on its own VM and the Hawser agents it manages, until
-  they retire (see CLAUDE.md §8, Dockhand), and Arcane on the homenas.
+  (`POST=0`); consumers use `DOCKER_HOST=tcp://…:2375`. Exception:
+  Arcane on the homenas (full local socket, CLAUDE.md §8).
 - **`cpus`** (kaywoz, 2026-11-26): every service sets a CPU limit, sized
   from the host's real `nproc` like `mem_limit` (MISTAKES.md, Ollama CPU
   limit), never a figure from chat.

@@ -21,6 +21,7 @@ Fields are separated by `-` only; inside a field only lowercase letters and digi
 |---|---|---|
 | **site** | `kr` | home (Krypinet), lab included |
 | | `he` | Hetzner |
+| | `st` | Storadera |
 | **type** | `c` | custom (own build/config) |
 | | `a` | appliance (vendor-built: Xen Orchestra, firewall images, …) |
 | | `t` | template (golden images for VMs/containers) |
@@ -34,6 +35,8 @@ Fields are separated by `-` only; inside a field only lowercase letters and digi
 | | `l` | lab (untrusted zone) |
 | **service** | | what it is or does: `beszelagent`, `xenorchestra`, `apps`, `infra` |
 | **GGMM** | | **group, then member** (below) |
+
+**Managed storage** (kaywoz, 2026-11-28): a provider's storage service, with no host or image of our own (a Storage Box, an S3 bucket), uses the class **`sto`** in place of `<type><platform><env>`: `<site>-sto-<service>-<GGMM>`, e.g. `he-sto-storagebox-0101`. Still four parts.
 
 New site or code: add it here first, in the same change that uses it.
 
@@ -59,8 +62,8 @@ Tools built for home0ps itself (scripts, containers, CLIs) get the project prefi
 |---|---|
 | `kr-ccp-beszelagent-0101` | home, custom container, production, Beszel agent, group 1 |
 | `kr-ccp-socketproxy-0301` | the 3rd independent socket proxy |
-| `kr-cxp-media-0101` | home, custom LXC, production, media |
-| `kr-clp-apps-0101` | home, custom Linux VM, production, apps |
+| `he-sto-storagebox-0101` | Hetzner, managed storage, the Storage Box, group 1 |
+| `st-sto-s3-0101` | Storadera, managed storage, S3, group 1 |
 | `he-alp-xenorchestra-0101` | Hetzner, appliance Linux, production, Xen Orchestra |
 | `kr-all-xenorchestra-0201` | home, appliance Linux, lab — a separate instance, so group 2 |
 | `kr-cll-testdocker-0101` + `-0102` | a lab pair: group 1, members 1 and 2 |
