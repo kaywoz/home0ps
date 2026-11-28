@@ -1,0 +1,57 @@
+# Keeps one comment on an issue listing references to retired assets or designs
+# (.github/retired.yml, CLAUDE.md §5 "Retired references"). Doesn't block anything.
+# Its own comments are skipped (bot author), and every line it writes says "retired", so it never
+# matches itself. Issue text reaches the script through a JSON file only.
+name: retired references (issues)
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: retired-issue-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: ${{ !github.event.issue.pull_request && github.event.sender.type != 'Bot' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan the issue and its comments, update the marker comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          N: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          MARK='<!-- retired-references -->'
+          gh api "repos/$REPO/issues/$N" > issue.json
+          gh api --paginate "repos/$REPO/issues/$N/comments" | jq -s 'add // []' > comments.json
+          jq -n --slurpfile i issue.json --slurpfile c comments.json --arg m "$MARK" '
+            [{label: "issue", text: ($i[0].title + "\n" + ($i[0].body // ""))}] +
+            [$c[0][] | select((.body // "") | contains($m) | not) | select(.user.type != "Bot")
+             | {label: ("comment " + (.id|tostring)), text: (.body // "")}]' > texts.json
+          rc=0; hits=$(python3 -I .github/retired/check.py json texts.json) || rc=$?
+          [ "$rc" -le 1 ] || exit "$rc"
+          old=$(jq -r --arg m "$MARK" '[.[] | select((.body // "") | contains($m))][0].id // empty' comments.json)
+          if [ -n "$hits" ]; then
+            body=$(printf '%s\nRetired references in this issue (.github/retired.yml); name what replaced them:\n\n%s\n\nRetired-references check, updated on every edit.\n' \
+              "$MARK" "$(printf '%s\n' "$hits" | sed 's/^/- retired: /')")
+          elif [ -n "$old" ]; then
+            body=$(printf '%s\nNo retired references left in this issue.\n' "$MARK")
+          else
+            exit 0
+          fi
+          if [ -n "$old" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$old" -f body="$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$N/comments" -f body="$body" > /dev/null
+          fi
