@@ -32,8 +32,10 @@
 #   TEST_MB=64               --restore-test: test file size
 #   LOG_FILE=/var/log/snapraid-run.log         RAM, capped at LOG_MAX_KB [1024], full snapraid output
 #   EVENT_FILE=/boot/config/home0ps/snapraid-run.events   persistent, one line per run result
-#   HC_URL=                  Healthchecks base URL, https://healthchecks.<tailnet>.ts.net
-#   HC_PING_KEY=             project ping key (a secret: conf file only, 600); checks
+#   HC_URL=                  Healthchecks base URL [https://healthchecks.<tailnet>.ts.net, the
+#                            tailnet read from `tailscale status` at run time]
+#   HC_PING_KEY=             project ping key (a secret: conf file only, 600; from 1Password
+#                            op://home0ps/healthchecks-ping-key, written once from the admin Mac); checks
 #                            snapraid-sync-<host> and snapraid-scrub-<host> are created on the
 #                            first ping (?create=1)
 set -euo pipefail
@@ -65,6 +67,11 @@ TEST_DISK="${TEST_DISK:-}"; TEST_MB="${TEST_MB:-64}"
 LOG_FILE="${LOG_FILE:-/var/log/snapraid-run.log}"; LOG_MAX_KB="${LOG_MAX_KB:-1024}"
 EVENT_FILE="${EVENT_FILE:-/boot/config/home0ps/snapraid-run.events}"
 HC_URL="${HC_URL:-}"; HC_PING_KEY="${HC_PING_KEY:-}"
+if [ -z "$HC_URL" ]; then   # the tailnet name stays out of git: read it from this node
+  dns=$(tailscale status --json 2>/dev/null \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin).get("MagicDNSSuffix") or "")' 2>/dev/null || true)
+  [ -n "$dns" ] && HC_URL="https://healthchecks.$dns"
+fi
 STATE_DIR=/run/snapraid-run
 HOST="${HOSTNAME%%.*}"
 
@@ -167,7 +174,12 @@ if [ "$MODE" = verify ]; then
     && ok "cron line present" || bad "no cron line for snapraid-run.sh (MOS UI cron jobs)"
   crontab -l 2>/dev/null | grep -v '^#' | grep -v 'snapraid-run.sh' | grep -w snapraid >/dev/null \
     && bad "another cron line runs snapraid directly" || true
-  [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ] && ok "Healthchecks settings present" || bad "HC_URL or HC_PING_KEY not set in $CONF_FILE"
+  [ -n "$HC_URL" ] && ok "Healthchecks URL $HC_URL" || bad "no HC_URL: not set in $CONF_FILE and tailscale gave no MagicDNS suffix"
+  [ -n "$HC_PING_KEY" ] && ok "HC_PING_KEY present" || bad "HC_PING_KEY not set in $CONF_FILE"
+  if [ -n "$HC_URL" ]; then
+    code=$(curl -sS -o /dev/null -m 10 -w '%{http_code}' "${HC_URL%/}/" 2>/dev/null || true)
+    case "$code" in 2??|3??) ok "Healthchecks reachable (HTTP $code)" ;; *) bad "Healthchecks not reachable (HTTP ${code:-none}): tag:observed grant? (#225)" ;; esac
+  fi
   [ "$fails" = 0 ] && { echo "all ok"; exit 0; }
   echo "$fails check(s) failed"; exit 1
 fi
