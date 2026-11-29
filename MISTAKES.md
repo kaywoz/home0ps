@@ -351,3 +351,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** wrote a step that edits a host file from the repo's `.env.example` without checking the file exists on the host; the open #225 line for the watchdog check was the hint (repeat of 2026-11-28 "check the live host's state").
 - **Fix applied:** separate `--check` step; pings enabled only by writing the env file with the ping key copied from the host's own `snapraid-run.conf`.
 - **Rule going forward:** a step that edits an existing host file tests for it first (`[ -f F ] && … || echo "F missing: …"`) and never chains the verify step behind that edit.
+
+### 2026-11-29 — chat (cron lines and periods left implicit)
+
+- **Trigger:** misunderstanding corrected by kaywoz
+- **What happened:** host steps for the MOS scripts said checks appear "after the next cron run" and "set their periods as listed in #225", with no cron lines, no intervals and no MOS UI path. kaywoz: "how and where do i set the cron jobs in mos and with which interval? that needs to be explicit".
+- **Root cause:** pointed at script headers and an issue instead of putting the schedule in the reply; the MOS UI path for cron jobs was never written down in the repo.
+- **Fix applied:** the reply lists every cron line with its interval, a read-only check of the active lines, and the Healthchecks period per check.
+- **Rule going forward:** a step that depends on a schedule or setting gives the exact line or value in chat (cron line, interval, period), never "as in the script" or "as in #N"; an unconfirmed UI path is marked unconfirmed.
