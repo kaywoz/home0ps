@@ -22,14 +22,16 @@
 # Retention runs on the server, never here: an append-only client can't delete.
 #
 # File names (CLAUDE.md §8): settings /etc/home0ps/kopia-backup.conf (root, 600; written by --setup, edit freely):
-#   KOPIA_URL=https://kopia.<tailnet>.ts.net:443   svc:kopia; Kopia's gRPC client needs the port (:443 added)
 #   SOURCES="/srv/docker /etc/home0ps /home"       absolute paths, space-separated; default: those that exist
 #   STOP_COMPOSE=/srv/docker                       compose project stopped during the snapshot; empty = none
-#   HC_URL=https://healthchecks.<tailnet>.ts.net   Healthchecks; the check is auto-provisioned on the first ping:
 #   HC_PING_KEY=                                   project ping key (secret: from 1Password, else asked hidden);
 #                                                  pings go to HC_URL/ping/<key>/kopia-backup-<host>?create=1
 #   HC_PING_URL=                                   optional override: a check's own ping URL (replaces the two above)
 #   ON_CALENDAR="*-*-* 02:MM"                      systemd OnCalendar; MM derived from the host name (spreads hosts)
+# Tailnet URLs are derived at run time from this node's MagicDNS suffix (CLAUDE.md §8, kaywoz/home0ps#456);
+# set only to override (--setup writes them only when a different value is entered):
+#   KOPIA_URL=      default https://kopia.<MagicDNS suffix>:443 (svc:kopia; Kopia's gRPC client needs the port)
+#   HC_URL=         default https://healthchecks.<MagicDNS suffix> (svc:healthchecks)
 #
 # 1Password (kaywoz/home0ps#421): with `op` and a sealed zone token (baseline.sh --only op), secrets are read
 # instead of asked: op://home0ps/healthchecks-ping-key/password and op://home0ps/kopia-mover-<host>/password.
@@ -51,7 +53,7 @@ case "${1:-}" in
   --test-append-only) MODE=test ;;
   --verify) MODE=verify ;;
   --dry-run) MODE=dry ;;
-  -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,44p' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
@@ -70,9 +72,23 @@ KEEP_DAILY="${KEEP_DAILY:-14}"; KEEP_WEEKLY="${KEEP_WEEKLY:-8}"; KEEP_MONTHLY="$
 KOPIA_URL=""; KOPIA_HOST=""; SOURCES=""; STOP_COMPOSE=""; KOPIA_FINGERPRINT=""; HC_PING_URL=""
 HC_URL=""; HC_PING_KEY=""; ON_CALENDAR=""; SERVER_HOST="${SERVER_HOST:-}"
 OP_VAULT="${OP_VAULT:-home0ps}"; OP_TOKEN_CRED="${OP_TOKEN_CRED:-/etc/home0ps/op-token.cred}"
+TS_DNS=""; D_KOPIA_URL=""; D_HC_URL=""; C_KOPIA_URL=""; C_HC_URL=""
+# magic_dns: this node's MagicDNS suffix; empty without tailscale or MagicDNS
+magic_dns() {
+  tailscale status --json 2>/dev/null \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin).get("MagicDNSSuffix") or "")' 2>/dev/null || true
+}
 load_conf() {
+  KOPIA_URL=""; HC_URL=""   # re-read: a conf value overrides, an absent or empty one falls back to the derived URL
   # shellcheck disable=SC1090
   if [ -r "$CONF" ]; then . "$CONF"; fi
+  C_KOPIA_URL=$KOPIA_URL; C_HC_URL=$HC_URL
+  if [ "$MODE" != server ]; then   # tailnet URLs at run time, never in git or the conf (CLAUDE.md §8)
+    [ -n "$TS_DNS" ] || TS_DNS=$(magic_dns)
+    if [ -n "$TS_DNS" ]; then D_KOPIA_URL="https://kopia.$TS_DNS:443"; D_HC_URL="https://healthchecks.$TS_DNS"; fi
+    [ -n "$KOPIA_URL" ] || KOPIA_URL=$D_KOPIA_URL
+    [ -n "$HC_URL" ] || HC_URL=$D_HC_URL
+  fi
   [ -n "$KOPIA_HOST" ] || KOPIA_HOST=$(hostname -s | tr '[:upper:]' '[:lower:]')   # read at run time, never in git
   # per-host minute so several clients don't hit the server at once (stable: derived from the host name)
   [ -n "$ON_CALENDAR" ] || ON_CALENDAR=$(printf '*-*-* 02:%02d' "$(( $(printf '%s' "$KOPIA_HOST" | cksum | cut -d' ' -f1) % 60 ))")
@@ -141,10 +157,8 @@ write_conf() {
   if [ -f "$CONF" ]; then
     run chmod 600 "$CONF"; ok "$CONF present: kept (edit it, or delete it to be asked again)"; return
   fi
-  local dns url src stop hc="" hcurl cal="$ON_CALENDAR" d
-  dns=$(tailscale status --json 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin).get("MagicDNSSuffix") or "")' 2>/dev/null || true)
-  url="https://kopia.${dns:-TAILNET.ts.net}:443"
-  hcurl="https://healthchecks.${dns:-TAILNET.ts.net}"
+  local url="$D_KOPIA_URL" src stop hc="" hcurl="$D_HC_URL" cal="$ON_CALENDAR" d
+  [ -n "$TS_DNS" ] || note "no MagicDNS suffix from tailscale: enter the Kopia and Healthchecks URLs"
   src=""; for d in /srv/docker /etc/home0ps /home; do [ -d "$d" ] && src="${src:+$src }$d"; done
   hc=$(op_get "op://$OP_VAULT/healthchecks-ping-key/password")
   [ -n "$hc" ] && note "Healthchecks ping key: from 1Password (op://$OP_VAULT/healthchecks-ping-key)"
@@ -161,17 +175,23 @@ write_conf() {
     note "no terminal: writing the defaults; check $CONF before the first run"
   fi
   local v; for v in "$url" "$src" "$stop" "$hc" "$hcurl" "$cal"; do safe "$v"; done
-  if [ "$MODE" = dry ]; then echo "  + write $CONF: KOPIA_URL=$url SOURCES=\"$src\" STOP_COMPOSE=$stop ON_CALENDAR=\"$cal\""; return; fi
+  # tailnet URLs go into the conf only as overrides: equal to the derived value (or empty) -> not written
+  local ku="" hu=""
+  [ "$url" = "$D_KOPIA_URL" ] || ku=$url
+  [ "$hcurl" = "$D_HC_URL" ] || hu=$hcurl
+  if [ "$MODE" = dry ]; then echo "  + write $CONF: SOURCES=\"$src\" STOP_COMPOSE=$stop ON_CALENDAR=\"$cal\"${ku:+ KOPIA_URL=$ku}${hu:+ HC_URL=$hu}"; return; fi
   ( umask 077
     cat > "$CONF" <<EOF
 # kopia-backup.conf: written by kopia-backup.sh --setup on $(date -u +%F); edit freely (root, 600).
 # Settings are explained in the script's header (config-files/ubuntu/kopia-backup.sh).
-KOPIA_URL=$url
 SOURCES="$src"
 STOP_COMPOSE=$stop
-HC_URL=$hcurl
 HC_PING_KEY=$hc
 ON_CALENDAR="$cal"
+${ku:+KOPIA_URL=$ku
+}${hu:+HC_URL=$hu
+}#KOPIA_URL=            default: https://kopia.<MagicDNS suffix>:443, derived at run time
+#HC_URL=               default: https://healthchecks.<MagicDNS suffix>, derived at run time
 #HC_PING_URL=          optional: a check's own ping URL instead of the auto-provisioned slug
 #KOPIA_HOST=           default: this host's short name -> identity mover@<hostname>
 #KOPIA_FINGERPRINT=    only if svc:kopia is served as TCP passthrough
@@ -183,6 +203,7 @@ EOF
 need_conf() {
   [ -r "$CONF" ] || { echo "Missing $CONF: run --setup." >&2; exit 1; }
   [ "$(stat -c %a "$CONF")" = 600 ] || { echo "$CONF must be mode 600." >&2; exit 1; }
+  [ -n "$KOPIA_URL" ] || { echo "No KOPIA_URL: tailscale gave no MagicDNS suffix and $CONF sets none" >&2; exit 1; }
   [[ "$KOPIA_URL" =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || { echo "KOPIA_URL must be https://HOST[:PORT] (in $CONF)" >&2; exit 1; }
   [[ "$KOPIA_URL" != *TAILNET* ]] || { echo "KOPIA_URL still has the TAILNET placeholder (in $CONF)" >&2; exit 1; }
   # Kopia's gRPC client builds "host:port" and fails on an empty port ("missing port after port-separator")
@@ -317,6 +338,15 @@ verify() {
   step "verify"
   [ -r "$CONF" ] && [ "$(stat -c %a "$CONF")" = 600 ] && ok "$CONF present, 600" || bad "$CONF missing or not 600"
   [ "$(stat -c %a "$STATE" 2>/dev/null)" = 700 ] && ok "$STATE is 700" || bad "$STATE missing or not 700"
+  url_src() {   # url_src CONF_VALUE DERIVED: where the URL in use comes from
+    if [ -z "$1" ]; then echo "derived from MagicDNS"
+    elif [ "$1" = "$2" ]; then echo "set in $CONF, equals the derived URL: the line can go"
+    else echo "override in $CONF"; fi
+  }
+  [ -n "$KOPIA_URL" ] && ok "Kopia server $KOPIA_URL ($(url_src "$C_KOPIA_URL" "$D_KOPIA_URL"))" \
+    || bad "no Kopia server URL: tailscale gave no MagicDNS suffix and $CONF sets no KOPIA_URL"
+  if [ -n "$HC_URL" ]; then ok "Healthchecks $HC_URL ($(url_src "$C_HC_URL" "$D_HC_URL"))"
+  else note "no Healthchecks URL: tailscale gave no MagicDNS suffix and $CONF sets no HC_URL (no pings)"; fi
   type -P kopia >/dev/null && ok "kopia binary present" || { bad "kopia not installed (run --setup)"; return; }
   kopia repository status >/dev/null 2>&1 && ok "connected to the repository server" || bad "not connected (run --setup)"
   systemctl is-enabled --quiet "$UNIT.timer" 2>/dev/null && ok "$UNIT.timer enabled" || bad "$UNIT.timer not enabled"
