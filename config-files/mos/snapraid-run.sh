@@ -42,7 +42,7 @@
 #   MAX_RESTORE_AGE_D=8      --verify: newest successful restore test at most this old
 #   TEST_DISK=               --restore-test: SnapRAID data disk name for the test file [first one]
 #   TEST_MB=64               --restore-test: test file size
-#   LOG_FILE=/var/log/snapraid-run.log         RAM, capped at LOG_MAX_KB [1024], full snapraid output
+#   LOG_FILE=/var/log/snapraid-run.log         RAM, capped at LOG_MAX_KB [1024], full snapraid output, live
 #   EVENT_FILE=/boot/config/home0ps/snapraid-run.events   persistent, one line per run result
 #   HC_URL=                  Healthchecks base URL [https://healthchecks.<tailnet>.ts.net, the
 #                            tailnet read from `tailscale status` at run time]
@@ -264,8 +264,8 @@ do_sync() {
   while :; do
     rc=0
     # shellcheck disable=SC2086
-    snapraid -c "$SNAPRAID_CONF" sync $SYNC_OPTS > "$out_f" 2>&1 || rc=$?
-    cat "$out_f" >> "$LOG_FILE"
+    # live into the log (follow with tail -f) and into out_f for the soft-error check
+    snapraid -c "$SNAPRAID_CONF" sync $SYNC_OPTS 2>&1 | tee -a "$LOG_FILE" > "$out_f" || rc=${PIPESTATUS[0]}
     [ "$rc" = 0 ] && break
     soft_only "$out_f" && [ "$try" -lt "$SYNC_RETRIES" ] || break
     try=$((try + 1)); log "sync ended with soft errors only (files changed while it ran): syncing again ($try/$SYNC_RETRIES)"
