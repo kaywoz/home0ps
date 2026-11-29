@@ -117,7 +117,7 @@ What each dropped layer would have bought, and why it went:
 1. Back up `jellyfin/config`, `komga/config`, `homey/` (`jellyfin/cache` is rebuilt).
 2. Re-own the restored data to 2001 (Jellyfin) and 2002 (Komga): the LXC's files carry its mapped uids.
 3. **Homey: start empty and re-pair** (#229: restored data crashed the Matter daemon); its cloud backup first.
-4. `media-mount.sh`: restart these containers instead of the LXC after a remount (own PR).
+4. `media-mount.sh` already starts or restarts these containers after a remount (`CONTAINERS` in its env file).
 5. Start the stack with the LXC stopped; reuse Jellyfin's VLAN 13 address so Apple TV keeps pointing at it.
 6. Check playback with hardware transcoding, Homey devices, both Services, Dozzle. Keep the LXC stopped for a week, then archive it.
 
@@ -295,7 +295,6 @@ Not in these files; each closed before the stacks hold real data:
 - **Tailscale:** Services, auto-approvers and grants per stack as listed; retire `tag:media`/`tag:docker` with the guests, Hawser, `svc:dockhand`.
 - **UniFi** (#322): the rules listed per stack.
 - **Cloudflare:** tunnel, hostnames and Access policies (I-Q3).
-- **`config-files/mos/media-mount.sh`:** restart containers instead of the LXC after a remount.
 - **`docker-compose/CONTAINERS.md`:** move the reserved names into the main table when built.
 - **mediasort image workflow** (A-Q1).
 - **Scrutiny hub** on the monitoring host (#103).

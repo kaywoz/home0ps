@@ -29,6 +29,12 @@
 #                                         They keep MOS autostart on; one that started before the
 #                                         mount sees an empty target and is restarted here.
 #     RCLONE_BIN=rclone
+#     HC_PING_KEY=                        Healthchecks project ping key (a secret: env file only, 600);
+#                                         every apply run pings media-mount-<host> (?create=1: the check
+#                                         is created on the first ping), /fail when the mount is down
+#     HC_URL=                             Healthchecks base URL [https://healthchecks.<tailnet>.ts.net,
+#                                         the tailnet read from `tailscale status` at run time]
+#     HC_PING_URL=                        optional: a check's own ping URL instead of the key
 #
 # rclone flags (rclone docs, commands/rclone_mount): --read-only; --allow-other so the LXC's
 # remapped uids and the containers' own uids can read (FUSE only checks user_allow_other for
@@ -42,13 +48,31 @@ MODE=apply
 case "${1:-}" in
   --check) MODE=check ;;
   --umount) MODE=umount ;;
-  -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
 
 log() { echo "$(date '+%F %T') media-mount: $*"; command -v logger >/dev/null 2>&1 && logger -t media-mount "$*" || true; }
-die() { log "ABORT: $*"; exit 1; }
+HC_URL=""; HC_PING_KEY=""; HC_PING_URL=""
+hc_base() {   # HC_URL, else from this node's MagicDNS suffix: the tailnet name stays out of git
+  [ -z "$HC_URL" ] || return 0
+  local dns
+  dns=$(tailscale status --json 2>/dev/null \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin).get("MagicDNSSuffix") or "")' 2>/dev/null || true)
+  [ -z "$dns" ] || HC_URL="https://healthchecks.$dns"
+}
+hc() {   # hc ""|/fail "message": apply runs only; a check's own URL if set, else by slug (?create=1)
+  [ "$MODE" = apply ] || return 0
+  local url
+  [ -n "$HC_PING_URL" ] || [ -z "$HC_PING_KEY" ] || hc_base
+  if [ -n "$HC_PING_URL" ]; then url="${HC_PING_URL%/}$1"
+  elif [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ]; then
+    url="${HC_URL%/}/ping/$HC_PING_KEY/media-mount-${HOSTNAME%%.*}$1?create=1"
+  else return 0; fi
+  curl -fsS -m 10 --retry 2 --data-raw "$2" "$url" >/dev/null 2>&1 || true
+}
+die() { log "ABORT: $*"; hc /fail "$*"; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -r "$ENV_FILE" ] || die "settings file $ENV_FILE missing (see --help)"
@@ -58,6 +82,7 @@ RCLONE_BIN="${RCLONE_BIN:-rclone}"; MNT="${MNT:-/mnt/media}"
 CACHE_MAX_SIZE="${CACHE_MAX_SIZE:-100G}"; CACHE_MAX_AGE="${CACHE_MAX_AGE:-168h}"
 READ_AHEAD="${READ_AHEAD:-256M}"; DIR_CACHE_TIME="${DIR_CACHE_TIME:-15m}"; LXCS="${LXCS:-}"
 CONTAINERS="${CONTAINERS:-}"
+HC_URL="${HC_URL:-}"; HC_PING_KEY="${HC_PING_KEY:-}"; HC_PING_URL="${HC_PING_URL:-}"
 for v in RCLONE_CONFIG REMOTE CACHE_DIR LOG_FILE; do [ -n "${!v:-}" ] || die "$v not set in $ENV_FILE"; done
 [ -r "$RCLONE_CONFIG" ] || die "rclone config $RCLONE_CONFIG not readable"
 command -v "$RCLONE_BIN" >/dev/null || die "$RCLONE_BIN not found"
@@ -74,6 +99,7 @@ lxc_running() { lxc-info -n "$1" -s 2>/dev/null | grep RUNNING >/dev/null; }
 # the LXC sees the media when its bind target is non-empty
 lxc_sees_media() { [ -n "$(lxc-attach -n "$1" -- ls -A /mnt/media 2>/dev/null | head -1)" ]; }
 # containers: entries are name:target (where the container binds $MNT)
+ct_exists() { docker inspect "$1" >/dev/null 2>&1; }   # a stack not deployed yet has no containers
 ct_running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
 ct_sees_media() { [ -n "$(docker exec "$1" ls -A "$2" 2>/dev/null | head -1)" ]; }
 
@@ -88,10 +114,15 @@ if [ "$MODE" = check ]; then
   done
   for e in $CONTAINERS; do
     c="${e%%:*}"; t="${e#*:}"
-    if ! ct_running "$c"; then echo "FAIL container $c not running"; rc=1
+    if ! ct_exists "$c"; then echo "SKIP container $c doesn't exist (its stack isn't deployed)"
+    elif ! ct_running "$c"; then echo "FAIL container $c not running"; rc=1
     elif ct_sees_media "$c" "$t"; then echo "OK   container $c sees the media"
     else echo "FAIL container $c runs but $t is empty (started before the mount?)"; rc=1; fi
   done
+  hc_base   # where pings go; never prints the ping key
+  if [ -n "$HC_PING_URL" ]; then echo "OK   Healthchecks: own ping URL (HC_PING_URL)"
+  elif [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ]; then echo "OK   Healthchecks: $HC_URL, check media-mount-${HOSTNAME%%.*}"
+  else echo "WARN no Healthchecks pings: HC_PING_KEY unset, or no HC_URL and no MagicDNS suffix from tailscale"; fi
   exit "$rc"
 fi
 
@@ -144,9 +175,13 @@ done
 # ---- containers: same rule as the LXCs -------------------------------------------
 for e in $CONTAINERS; do
   c="${e%%:*}"; t="${e#*:}"
+  ct_exists "$c" || continue
   if ! ct_running "$c"; then
     if [ "$MOUNTED_NOW" = 1 ]; then log "starting container $c"; docker start "$c" >/dev/null 9>&- || log "container $c didn't start"; fi
   elif ! ct_sees_media "$c" "$t"; then
     log "container $c started before the mount: restarting it"; docker restart "$c" >/dev/null 9>&- || log "container $c didn't restart"
   fi
 done
+
+# ---- heartbeat: the mount is up (a failed mount ended in die -> /fail) -------------
+hc "" "$MNT mounted and readable$([ "$MOUNTED_NOW" = 1 ] && echo ', mounted by this run')"
