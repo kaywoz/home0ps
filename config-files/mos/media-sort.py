@@ -44,7 +44,8 @@ Settings: /var/mergerfs/merger-nvme/disk1/mos-docker/appdata/home0ps/media-sort.
 (override with MEDIA_SORT_ENV=<file>); see
 media-sort.env.example. Healthchecks: one ping per run of sort, junk and holding, with a summary as
 the ping body (/fail on errors), so the last run's report is visible in Healthchecks. Each job has its
-own check, media-sort-<job>-<host>, created by Healthchecks on the first ping (HC_URL + HC_PING_KEY).
+own check, media-sort-<job>-<host>, created by Healthchecks on the first ping (HC_PING_KEY; the URL is
+https://healthchecks.<tailnet>.ts.net, the tailnet read from `tailscale status` at run time; HC_URL overrides).
 """
 import datetime, fcntl, json, os, re, signal, socket, subprocess, sys, time, urllib.request
 
@@ -148,13 +149,26 @@ def exists(path):
     return rclone("lsjson", "--stat", path, check=False).returncode == 0
 
 
+def hc_base():
+    """HC_URL, else https://healthchecks.<MagicDNS suffix> from this node: the tailnet name stays out of git."""
+    if E.get("HC_URL"):
+        return E["HC_URL"].rstrip("/")
+    try:
+        r = subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=10)
+        dns = json.loads(r.stdout).get("MagicDNSSuffix") or ""
+    except Exception:
+        dns = ""
+    return f"https://healthchecks.{dns}" if dns else ""
+
+
 def ping(job, ok, body):
-    """PING_URL (one check's own URL) wins; else HC_URL + HC_PING_KEY ping the slug
-    media-sort-<job>-<host>, and Healthchecks creates that check on its first ping (?create=1)."""
+    """PING_URL (one check's own URL) wins; else HC_PING_KEY pings the slug media-sort-<job>-<host>
+    at hc_base(), and Healthchecks creates that check on its first ping (?create=1)."""
     url, q = E.get("PING_URL", "").rstrip("/"), ""
-    if not url and E.get("HC_URL") and E.get("HC_PING_KEY"):
+    base = "" if url or not E.get("HC_PING_KEY") else hc_base()
+    if not url and base:
         host = socket.gethostname().split(".")[0]
-        url, q = f"{E['HC_URL'].rstrip('/')}/ping/{E['HC_PING_KEY']}/media-sort-{job}-{host}", "?create=1"
+        url, q = f"{base}/ping/{E['HC_PING_KEY']}/media-sort-{job}-{host}", "?create=1"
     if not url:
         return
     try:
@@ -513,6 +527,11 @@ def main():
     fn = {"sort": job_sort, "check": job_sort, "junk": job_junk, "holding": job_holding,
           "digest": job_digest, "limits": job_limits, "selftest": job_selftest}[job]
     log(f"start {job} ({'run' if run else 'dry run'})")
+    if job == "check":                       # where pings go; never logs the ping key
+        base = hc_base() if E.get("HC_PING_KEY") else ""
+        log("healthchecks: " + ("own ping URL (PING_URL)" if E.get("PING_URL") else
+                                f"{base}, checks media-sort-<job>-{socket.gethostname().split('.')[0]}" if base else
+                                "no pings: HC_PING_KEY unset, or no HC_URL and no MagicDNS suffix from tailscale"))
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, on_signal)
     try:

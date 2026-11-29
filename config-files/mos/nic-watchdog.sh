@@ -31,7 +31,8 @@
 #   COOLDOWN_MIN=10          wait after a bounce that didn't help
 #   LOG_FILE=/var/log/nic-watchdog.log      RAM, capped at LOG_MAX_KB [256], visible in the MOS UI
 #   EVENT_FILE=/boot/config/home0ps/nic-watchdog.events   persistent, one line per bounce
-#   HC_URL=                  Healthchecks base URL, https://healthchecks.<tailnet>.ts.net
+#   HC_URL=                  Healthchecks base URL [https://healthchecks.<tailnet>.ts.net, the
+#                            tailnet read from `tailscale status` at run time]
 #   HC_PING_KEY=             project ping key (a secret: env file only, 600); pings go to
 #                            HC_URL/ping/<key>/nic-watchdog-<host>?create=1, the check is created
 #                            on the first ping
@@ -44,7 +45,7 @@ ENV_FILE="${NIC_WATCHDOG_ENV:-/boot/config/home0ps/nic-watchdog.env}"
 MODE=apply
 case "${1:-}" in
   --check) MODE=check ;;
-  -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
@@ -77,8 +78,16 @@ event() {   # persistent record on the boot stick, only when something happened 
     tail -n 400 "$EVENT_FILE" > "$EVENT_FILE.tmp" && mv "$EVENT_FILE.tmp" "$EVENT_FILE"
   fi
 }
+hc_base() {   # HC_URL, else from this node's MagicDNS suffix: the tailnet name stays out of git
+  [ -z "$HC_URL" ] || return 0
+  local dns
+  dns=$(tailscale status --json 2>/dev/null \
+    | python3 -c 'import sys,json; print(json.load(sys.stdin).get("MagicDNSSuffix") or "")' 2>/dev/null || true)
+  [ -z "$dns" ] || HC_URL="https://healthchecks.$dns"
+}
 hc() {   # hc ""|/fail "message": a check's own URL if set, else auto-provisioned by slug (?create=1)
   local url
+  [ -n "$HC_PING_URL" ] || [ -z "$HC_PING_KEY" ] || hc_base
   if [ -n "$HC_PING_URL" ]; then url="${HC_PING_URL%/}$1"
   elif [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ]; then
     url="${HC_URL%/}/ping/$HC_PING_KEY/nic-watchdog-${HOSTNAME%%.*}$1?create=1"
@@ -121,6 +130,12 @@ if ! carrier; then
   exit 0
 fi
 
+if [ "$MODE" = check ]; then   # where pings go; never prints the ping key
+  hc_base
+  if [ -n "$HC_PING_URL" ]; then echo "OK   Healthchecks: own ping URL (HC_PING_URL)"
+  elif [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ]; then echo "OK   Healthchecks: $HC_URL, check nic-watchdog-${HOSTNAME%%.*}"
+  else echo "WARN no Healthchecks pings: HC_PING_KEY unset, or no HC_URL and no MagicDNS suffix from tailscale"; fi
+fi
 SMALL=0; LARGE=0
 probe 56 && SMALL=1
 probe "$PROBE_SIZE" && LARGE=1
