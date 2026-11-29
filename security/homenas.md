@@ -55,12 +55,15 @@ Containers are deployed from [MOS templates](https://github.com/kaywoz/mos-templ
 | NIC receive wedge (replacement host) | The replacement host's onboard RTL8126A on `r8169`, linked at 5G, stops receiving frames over roughly 100–500 B after loss bursts at the switch's 5G→2.5G step-down. SSH, SMB, NFS and the UI hang while ping still answers (kaywoz/home0ps#310). `config-files/mos/nic-watchdog.sh` runs from cron every minute: small ping OK but 1000 B ping to the gateway failing twice → interface down/up and default route restored. At most 4 bounces per hour, 10 min cooldown after a bounce that didn't help. Bounces logged persistently in `/boot/config/home0ps/nic-watchdog.events`. Healthchecks ping optional. Runs from the MOS UI's cron jobs section. Verified on the replacement host 2026-11-16: two forced wedges at 5G, each cleared ~12 s after detection *(replacement host not in service yet)* |
 | Container escape (replacement host) | **No userns-remap** (kaywoz, 2026-11-17): Docker as MOS ships it, like comparable NAS platforms; the earlier boot hook is retired (`archive/config-files/mos/`). Containers run as distinct non-root uids with `cap_drop: [ALL]` and `no-new-privileges`, except four that run as root (= host root): Homey and Time Machine (on VLAN macvlans, no path to the host's addresses), the Scrutiny collector (NVMe SMART, runs seconds a day) and the Docker socket proxy (`POST=0`). Register with reasons: `docker-compose/homenas/README.md` E1–E9. In place for the running stacks (infra, apps phase 1, 2026-11-22); none of the four root containers runs yet *(planned for the media and storage stacks)* |
 | Host logs off-box | Not shipped to the log pipeline yet *(planned)* |
+| Disk loss in the pool (copy 1 of the backup chain, #255) | SnapRAID, one parity disk: nightly sync, weekly full scrub and weekly restore test from parity (`config-files/mos/snapraid-run.sh`, kaywoz/home0ps#438), each with a Healthchecks check; Slack alerts once the Healthchecks integration is set up *(planned, kaywoz/home0ps#115)* |
+| Parity disk health (SMART) | Scrutiny collector daily at 03:00; hub on the monitoring host and Slack alert *(planned, kaywoz/home0ps#103)* |
 
 ## Accepted risks (this role)
 
 - Admins' devices (privusers, the Mac mini) can also read the socket proxy on 2375, unlike on the other hosts: they have `*` to `tag:storage` anyway.
 - Container env vars are readable through the socket proxy (`CONTAINERS=1`).
 - `LISTEN` on the tailnet IP: the Beszel agent fails to start until Tailscale is up after boot and retries via its restart policy.
+- SnapRAID: one parity disk, on the weakest drive; a second disk failure before a rebuild finishes loses the failed disks' data, and changes since the last nightly sync have no parity. Copies 2–4 (#255) cover both. Excluded folders (appdata, `/system/`, `/4.media/`) rely on the backup chain or the remote.
 
 ## Open issues
 

@@ -85,7 +85,13 @@ What each dropped layer would have bought, and why it went:
 
 **NIC watchdog:** every macvlan container (Jellyfin, Homey, the archivers, Time Machine) hangs off the built-in NIC, as does the host's own Tailscale. A receive wedge takes them off the network until the watchdog clears it, about a minute end to end. Whether `<nic>.<vlan>` and the containers recover after the watchdog's down/up is test (b).
 
-**Backups of appdata:** SnapRAID excludes appdata and Docker's folders (live data; #310), so appdata is protected only by the backup chain: MOS Backup plugin → `2.backup` → Kopia → the USB disk and the Storage Box. Restore with `tar --numeric-owner` so files keep their uids. The offsite gap is #255.
+**Backups of appdata:** SnapRAID excludes appdata and Docker's folders (live data; #310), so appdata is protected only by the backup chain: MOS Backup plugin (boot stick and appdata, 03:00) → `2.backup/<host>/` (copy 1, under SnapRAID) → copies 2–4 (#255). Restore with `tar --numeric-owner` so files keep their uids.
+
+**SnapRAID** (#438, 2026-11-28): MOS generates `/boot/config/snapraid/merger-nvme.conf` (one parity disk, the 970 EVO Plus; data d1–d3) but schedules nothing.
+- Excluded: appdata and Docker (`/appdata/`, `/docker/`, `/mos-docker/`, `/system/` with Docker, LXC and VMs), rclone mount and cache, `/4.media/` (the rclone media cache, re-fetched from the remote), temp and OS junk names. `2.backup` is protected; the script refuses to run if it's excluded.
+- [`config-files/mos/snapraid-run.sh`](../../config-files/mos/snapraid-run.sh) on the boot stick, two MOS UI cron lines: sync nightly at 04:30 (`-h`), full scrub on Sundays after the sync; restore test (64 MiB deleted and restored from parity) Wednesdays at 05:30. Time Machine and RustFS are stopped while SnapRAID runs; a sync with soft errors only runs once more.
+- Healthchecks: `snapraid-sync-<host>` (1 d + 3 h grace), `snapraid-scrub-<host>` (7 d + 2 h), `snapraid-restore-<host>` (7 d + 3 h).
+- First run 2026-11-28: initial sync about 2 h, full scrub 2.2 TB in 30 min, restore test ok, `--verify` all ok.
 
 ## Stack 1 — media
 
