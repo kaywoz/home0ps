@@ -279,6 +279,12 @@ change explicitly if one no longer fits.
   `<appdata>/home0ps/`. On Ubuntu/Debian hosts and VMs (kaywoz,
   2026-11-26): `/etc/home0ps/<script>.conf` (root, 600) and
   `/var/lib/home0ps/<script>/`; systemd units `home0ps-<script>.*`.
+  Tailnet URLs and live logs (kaywoz, 2026-11-29, kaywoz/home0ps#449):
+  host scripts derive tailnet URLs at run time from the node's MagicDNS
+  suffix (`tailscale status --json`), e.g. `https://healthchecks.<suffix>`;
+  conf files and examples don't hold them, a setting only overrides. Jobs
+  longer than a minute write their output into their log as it runs
+  (`tee`), so a running job can be followed with `tail -f`.
 - **Images on `:latest`**, no digest/version pinning — decided, don't
   propose it. (OpenTofu providers are different: exact pins,
   `.claude/rules/iac.md`.)
