@@ -367,3 +367,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** applied the general checklist rule without checking the newer, more specific precedent for scheduled pool jobs.
 - **Fix applied:** the plan puts the script and its conf in `/boot/config/home0ps/`.
 - **Rule going forward:** scheduled MOS jobs with a Healthchecks check live on the boot stick (`/boot/config/home0ps/`), so a missing pool still pings `/fail`; appdata holds Docker-related files and data only.
+
+### 2026-11-30 — monitoring (verify probed a container that had just restarted)
+
+- **Trigger:** wrong result on the host
+- **What happened:** applying kaywoz/home0ps#462, `monitoring-stack.sh` recreated Healthchecks in its `up` step and then `verify` probed `127.0.0.1:8085` once, 12 s after the start, and reported `FAIL healthchecks not answering`. Polling showed it answered within 5 s, healthy, no restarts.
+- **Root cause:** the script's port check was a single probe, against the existing checklist rule "after starting a daemon, poll for readiness before checking its state".
+- **Fix applied:** `answers()` polls each UI port for up to 60 s before failing.
+- **Rule going forward:** checklist rule already covers it (2026-11-17 remap checked before Docker was up); every verify step that can follow a (re)start polls.
