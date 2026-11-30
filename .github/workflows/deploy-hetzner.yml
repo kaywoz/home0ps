@@ -26,6 +26,9 @@ env:
   TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
   TF_VAR_storagebox_password: ${{ secrets.HETZNER_STORAGEBOX_PASSWORD }}
   TF_VAR_storagebox_subaccount_password: ${{ secrets.HETZNER_STORAGEBOX_SUBACCOUNT_PASSWORD }}
+  # The repo is public: Storage Box usernames (uNNNNNN, uNNNNNN-subN, also inside the server FQDN)
+  # are replaced with u***** in plan and apply output.
+  REDACT: 's/\bu[0-9]{4,}(-sub[0-9]+)?\b/u*****\1/g'
 
 jobs:
   plan:
@@ -52,7 +55,9 @@ jobs:
         run: tofu validate
 
       - name: Plan changes
-        run: tofu plan -no-color
+        run: |
+          set -o pipefail
+          tofu plan -no-color 2>&1 | sed -E "$REDACT"
 
   apply:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -75,11 +80,12 @@ jobs:
         env:
           REPLACE: ${{ inputs.replace }} # passed via env, never interpolated into the script
         run: |
+          set -o pipefail
           if [ -z "$REPLACE" ]; then
-            tofu apply -auto-approve -no-color
+            tofu apply -auto-approve -no-color 2>&1 | sed -E "$REDACT"
           elif [[ "$REPLACE" =~ ^hcloud_[a-z_]+\.[a-z0-9_]+$ ]]; then
             echo "Rebuilding: $REPLACE"
-            tofu apply -auto-approve -no-color -replace="$REPLACE"
+            tofu apply -auto-approve -no-color -replace="$REPLACE" 2>&1 | sed -E "$REDACT"
           else
             echo "replace must look like hcloud_<type>.<name>" >&2
             exit 1
