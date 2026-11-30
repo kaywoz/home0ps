@@ -178,6 +178,7 @@ services:
       DB: sqlite
       DB_NAME: /data/hc.sqlite
       REGISTRATION_OPEN: "False"           # accounts only via createsuperuser
+      PING_BODY_LIMIT: "100000"            # keep 100 kB of each ping body, as Healthchecks.io (default 10 kB; #461)
     ports:
       - "127.0.0.1:8085:8000"              # svc:healthchecks
     networks:
