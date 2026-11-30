@@ -24,6 +24,8 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.HETZNER_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.HETZNER_SECRET_ACCESS_KEY }}
   TF_VAR_hcloud_token: ${{ secrets.HCLOUD_TOKEN }}
+  TF_VAR_storagebox_password: ${{ secrets.HETZNER_STORAGEBOX_PASSWORD }}
+  TF_VAR_storagebox_subaccount_password: ${{ secrets.HETZNER_STORAGEBOX_SUBACCOUNT_PASSWORD }}
 
 jobs:
   plan:
