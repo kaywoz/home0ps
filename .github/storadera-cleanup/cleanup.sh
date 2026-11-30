@@ -3,6 +3,8 @@
 # Storadera has no lifecycle rules, so this job runs `rclone backend cleanup-hidden` with its own key
 # (List, Read, Delete; no Write). The homenas key never deletes. Versions under object lock (GOVERNANCE,
 # 7 days from upload) refuse the delete and survive; that's expected and counted, not a failure.
+# The current version of every file is never touched: at least one version always stays (kaywoz, 2026-11-30,
+# chose this over keeping replaced versions for 7 days).
 #
 #   cleanup.sh --install   download rclone RCLONE_VERSION for linux-amd64 by exact asset name, check its
 #                          SHA256 against the pin below, install it to ~/.local/bin
