@@ -391,3 +391,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** didn't check what the provider prints for a new resource (its identifier in `[name=…]`, `server`, `username`) before the first apply in a public repo; CLAUDE.md §4 keeps account names out of PRs and commits, but the plan and apply logs are public too.
 - **Fix applied:** `deploy-hetzner.yml` redacts `uNNNNNN[-subN]` in plan and apply output (kaywoz/home0ps#469); the logs of the run that printed it were deleted.
 - **Rule going forward:** before the first apply of a new resource type, check which attributes the provider prints in plan and apply (identifier, computed fields); account names or usernames among them are redacted in the workflow before the PR merges.
+
+### 2026-11-30 — mos (Storage Box host key mismatch in offsite-copy.sh --setup)
+
+- **Trigger:** command failed on the host
+- **What happened:** `offsite-copy.sh --target storagebox --setup` failed its reachability test with `knownhosts: key mismatch`. `--setup` pinned only the server's ed25519 key (`ssh-keyscan -t ed25519`); rclone's SFTP backend doesn't narrow the negotiated host-key algorithms to what `known_hosts_file` holds, so the server presented another key type.
+- **Root cause:** tested the script against local folders only; the SFTP host-key path was never exercised, and rclone's host-key handling (`backend/sftp/sftp.go`) wasn't read before pinning one key type.
+- **Fix applied:** the connection string sets `host_key_algorithms=ssh-ed25519`; `--verify` checks it; the host got a one-liner adding it to the existing section.
+- **Rule going forward:** before pinning a host key for a client, read how that client negotiates host-key algorithms and pin with a matching restriction; a remote path not exercised in tests is named as untested in the PR (it was, but not as the SSH handshake).

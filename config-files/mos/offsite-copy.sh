@@ -227,7 +227,8 @@ if [ "$MODE" = setup ]; then
     echo "Installing the key: enter the subaccount password (HETZNER_STORAGEBOX_SUBACCOUNT_PASSWORD) once."
     ssh -p 23 -o UserKnownHostsFile="$kh" -o StrictHostKeyChecking=yes -o PubkeyAuthentication=no \
       "$user@$host" install-ssh-key < "$key.pub" || die "install-ssh-key failed"
-    backend=":sftp,host=$host,user=$user,port=23,key_file=$key,known_hosts_file=$kh:"
+    # rclone doesn't narrow host-key algorithms to known_hosts (backend/sftp/sftp.go): pin the type too
+    backend=":sftp,host=$host,user=$user,port=23,host_key_algorithms=ssh-ed25519,key_file=$key,known_hosts_file=$kh:"
     p1ref="${SB_OP_PASSWORD:-}"; p2ref="${SB_OP_PASSWORD2:-}"
   else
     read -r -p "Storadera bucket (versioning and object lock on): " bucket
@@ -293,6 +294,8 @@ if [ "$MODE" = verify ]; then
   section | grep -E '^remote = :(sftp|s3),' >/dev/null && ok "$REMOTE wraps an inline connection string" \
     || bad "$REMOTE: remote is not an inline :sftp/:s3 connection string"
   if [ "$TARGET" = storagebox ]; then
+    section | grep -E '^remote = :sftp,.*host_key_algorithms=ssh-ed25519' >/dev/null && ok "host key type pinned (ssh-ed25519)" \
+      || bad "$REMOTE: no host_key_algorithms=ssh-ed25519 (knownhosts: key mismatch)"
     for f in storagebox_ed25519 storagebox_known_hosts; do
       [ -s "$GEN_DIR/$f" ] && ok "$GEN_DIR/$f present" || bad "$GEN_DIR/$f missing (--setup)"
     done
