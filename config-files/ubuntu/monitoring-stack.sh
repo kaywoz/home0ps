@@ -54,6 +54,9 @@ setenv() {   # setenv KEY VALUE: replace the KEY= line (value not echoed)
   [ -s "$t" ] && install -m 600 -o "${ADMIN:-root}" "$t" "$D/.env"; rm -f "$t"
 }
 dc() { (cd "$D" && docker compose "$@"); }
+# answers PORT: a UI answers on 127.0.0.1:PORT; polls up to 60 s, as `up` may have just (re)started it
+answers() { local _; for _ in $(seq 12); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$1/")" != 000 ] && return 0; sleep 5; done; return 1; }
 ts_json() { tailscale status --json 2>/dev/null || true; }
 
 # ---- files: the stack from the checkout -------------------------------------------------------------
@@ -177,7 +180,7 @@ verify() {
   appr=$(ts_json | python3 -c 'import sys,json;h=json.load(sys.stdin)["Self"].get("CapMap",{}).get("service-host") or [{}];print(" ".join(h[0].keys()))' 2>/dev/null || true)
   for s in $SERVICES; do
     svc=${s%%:*}; port=${s##*:}
-    [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$port/")" != 000 ] && ok "$svc answers on 127.0.0.1:$port" || bad "$svc not answering on 127.0.0.1:$port"
+    answers "$port" && ok "$svc answers on 127.0.0.1:$port" || bad "$svc not answering on 127.0.0.1:$port within 60 s"
     case " $appr " in *" svc:$svc "*) ok "svc:$svc approved for this host" ;; *) bad "svc:$svc not approved (tag:monitoring? --serve, then check the console)" ;; esac
   done
 }
