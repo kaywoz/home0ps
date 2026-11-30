@@ -1,0 +1,19 @@
+# /boot/config/home0ps/offsite-copy.conf: YOUR settings for offsite-copy.sh (host-local, not in git;
+# 600 root: HC_PING_KEY is a secret). Every line is optional; the script's defaults are shown.
+#RCLONE_CONFIG=/boot/optional/plugins/rclone/rclone.conf
+#SB_SRC=/mnt/merger-nvme/2.backup
+#S3_SRC=/mnt/merger-nvme/3.archive
+#CHANGED_DAYS=7              # storagebox: days a _changed/<date> folder is kept
+#S3_LOCK_DAYS=7              # s3: object lock GOVERNANCE on every upload
+#MAX_DURATION=4h             # 0 = no limit (first seeding, run by hand)
+#STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"   # storagebox only; empty = stop nothing
+#LOCK_WAIT_MIN=300
+#RESTORE_MAX_MB=256
+#SB_OP_PASSWORD=             # --setup: op:// references for the crypt passwords when `op` is installed
+#SB_OP_PASSWORD2=
+#S3_OP_PASSWORD=
+#S3_OP_PASSWORD2=
+#LOG_FILE=/var/log/offsite-copy-<target>.log
+#EVENT_FILE=/boot/config/home0ps/offsite-copy.events
+#HC_URL=                     # default: https://healthchecks.<tailnet>.ts.net, tailnet read at run time
+HC_PING_KEY=                 # from op://home0ps/healthchecks-ping-key, written from the admin Mac

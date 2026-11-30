@@ -141,6 +141,7 @@ Thanks to the people behind the open-source projects home0ps runs: their maintai
 - [Kopia](https://github.com/kopia/kopia) by [jkowalski](https://github.com/jkowalski)
 - [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) by [the paperless-ngx community](https://github.com/paperless-ngx)
 - [RackPeek](https://github.com/Timmoth/RackPeek) by [Timmoth](https://github.com/Timmoth)
+- [rclone](https://github.com/rclone/rclone) by [ncw](https://github.com/ncw)
 - [Scrutiny](https://github.com/AnalogJ/scrutiny) by [AnalogJ](https://github.com/AnalogJ)
 - [SnapRAID](https://github.com/amadvance/snapraid) by [amadvance](https://github.com/amadvance)
 
