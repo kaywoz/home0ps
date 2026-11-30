@@ -359,3 +359,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** pointed at script headers and an issue instead of putting the schedule in the reply; the MOS UI path for cron jobs was never written down in the repo.
 - **Fix applied:** the reply lists every cron line with its interval, a read-only check of the active lines, and the Healthchecks period per check.
 - **Rule going forward:** a step that depends on a schedule or setting gives the exact line or value in chat (cron line, interval, period), never "as in the script" or "as in #N"; an unconfirmed UI path is marked unconfirmed.
+
+### 2026-11-30 — plans (off-site script placed in appdata)
+
+- **Trigger:** misunderstanding corrected by kaywoz ("why not store the script in boot where the other scripts lie?")
+- **What happened:** the off-site copy plan put `offsite-copy.sh` in `<appdata>/home0ps/` because it needs the pool, following the 2026-11-19 checklist line. `snapraid-run.sh`, which also needs the pool, lives on the boot stick by kaywoz's choice (2026-11-28) so a missing pool still ends in a `/fail` ping; that reason applies to every scheduled job with a Healthchecks check.
+- **Root cause:** applied the general checklist rule without checking the newer, more specific precedent for scheduled pool jobs.
+- **Fix applied:** the plan puts the script and its conf in `/boot/config/home0ps/`.
+- **Rule going forward:** scheduled MOS jobs with a Healthchecks check live on the boot stick (`/boot/config/home0ps/`), so a missing pool still pings `/fail`; appdata holds Docker-related files and data only.
