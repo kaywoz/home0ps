@@ -63,6 +63,6 @@ jobs:
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          [ -z "$HCIO_PING_URL" ] || curl -fsS -m 15 --retry 3 --data-raw "install or verify failed: $RUN_URL" "$HCIO_PING_URL/fail" >/dev/null || true
+          [ -z "$HCIO_PING_URL" ] || curl -fsS -m 15 --retry 3 --data-raw "install or verify failed: $RUN_URL" "$HCIO_PING_URL/fail" >/dev/null 2>&1 || true
           [ -z "$SLACK_WEBHOOK_URL" ] || python3 -c 'import json,sys; print(json.dumps({"text": ":x: Storadera cleanup: install or verify failed. " + sys.argv[1]}))' "$RUN_URL" \
-            | curl -fsS -m 15 --retry 3 -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL" >/dev/null || true
+            | curl -fsS -m 15 --retry 3 -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL" >/dev/null 2>&1 || true

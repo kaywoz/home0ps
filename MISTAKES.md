@@ -399,3 +399,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** tested the script against local folders only; the SFTP host-key path was never exercised, and rclone's host-key handling (`backend/sftp/sftp.go`) wasn't read before pinning one key type.
 - **Fix applied:** the connection string sets `host_key_algorithms=ssh-ed25519`; `--verify` checks it; the host got a one-liner adding it to the existing section.
 - **Rule going forward:** before pinning a host key for a client, read how that client negotiates host-key algorithms and pin with a matching restriction; a remote path not exercised in tests is named as untested in the PR (it was, but not as the SSH handshake).
+
+### 2026-11-30 — workflows (tailnet hostname in a public Actions log)
+
+- **Trigger:** wrong result in CI, found on the first manual run of `storadera-cleanup.yml`
+- **What happened:** `HCIO_STORADERA_CLEANUP_URL` held the self-hosted Healthchecks URL instead of a Healthchecks.io one. The runner couldn't resolve it, and curl's error (`Could not resolve host: healthchecks.<tailnet>.ts.net`) printed the tailnet name in the public log; GitHub masks only the full secret, not parts of it. The run's logs were deleted.
+- **Root cause:** `cleanup.sh` let curl's stderr through to a public log, and the secret's form wasn't checked; the PR said "public log: counts only" but only rclone's output was kept out.
+- **Fix applied:** every curl in the job sends stderr to /dev/null and logs a fixed message; `--verify` requires an `https://hc-ping.com/` URL.
+- **Rule going forward:** in a public workflow, every command that gets a secret (URL, token, host) runs with its output and errors kept out of the log; check a secret's form in `--verify` before first use.
