@@ -375,3 +375,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the script's port check was a single probe, against the existing checklist rule "after starting a daemon, poll for readiness before checking its state".
 - **Fix applied:** `answers()` polls each UI port for up to 60 s before failing.
 - **Rule going forward:** checklist rule already covers it (2026-11-17 remap checked before Docker was up); every verify step that can follow a (re)start polls.
+
+### 2026-11-30 — chat (secret generator gave no visible result)
+
+- **Trigger:** command failed on the host ("i did not get secrets back")
+- **What happened:** the step for the Storage Box passwords piped a `python3 -c` generator into `pbcopy` on the admin Mac. It printed nothing by design, so kaywoz saw no result; whether the clipboard was empty or `python3` was missing on the Mac is unconfirmed.
+- **Root cause:** handed over a step whose only output was invisible (clipboard), with no confirmation line, and relied on `python3` on the Mac without checking it is there (repeat of 2026-11-26 "a command not used before … is checked for that host").
+- **Fix applied:** replaced with a `tr`/`grep` loop (no python) that copies the value and prints `copied: 32 chars`.
+- **Rule going forward:** a step that creates a secret on kaywoz's machine prints a confirmation without the value (length, item name), and uses only tools already used on that host.
