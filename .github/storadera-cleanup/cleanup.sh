@@ -16,7 +16,8 @@
 # an older version behind it, or only old versions left) stops the cleanup and alerts. A mass change
 # from a compromised homenas would otherwise lose its pre-change versions here once their lock ends.
 #
-# Public log (the repo is public): status and counts only. Object names (rclone crypt names) and errors
+# Public log (the repo is public): status and counts only; curl errors never reach it (they can name
+# hosts). Object names (rclone crypt names) and errors
 # go only into the report, sent as the Healthchecks.io ping body: summary first, cut at 9 kB.
 #
 # Env: STORADERA_BUCKET, STORADERA_ACCESS_KEY_ID, STORADERA_SECRET_ACCESS_KEY (secrets);
@@ -69,15 +70,15 @@ REMOTE=":s3:$STORADERA_BUCKET"
 ping_hc() {   # ping_hc ""|/start|/fail [report file]
   [ "$MODE" = run ] && [ -n "$HCIO_PING_URL" ] || return 0
   if [ -n "${2:-}" ]; then
-    head -c 9000 "$2" | curl -fsS -m 15 --retry 3 --data-binary @- "$HCIO_PING_URL$1" >/dev/null || echo "Healthchecks.io ping failed"
+    head -c 9000 "$2" | curl -fsS -m 15 --retry 3 --data-binary @- "$HCIO_PING_URL$1" >/dev/null 2>&1 || echo "Healthchecks.io ping failed"
   else
-    curl -fsS -m 15 --retry 3 "$HCIO_PING_URL$1" >/dev/null || echo "Healthchecks.io ping failed"
+    curl -fsS -m 15 --retry 3 "$HCIO_PING_URL$1" >/dev/null 2>&1 || echo "Healthchecks.io ping failed"
   fi
 }
 slack() {   # counts only; names stay in the Healthchecks.io report
   [ "$MODE" = run ] && [ -n "$SLACK_WEBHOOK_URL" ] || return 0
   python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1]}))' "$1" \
-    | curl -fsS -m 15 --retry 3 -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL" >/dev/null \
+    | curl -fsS -m 15 --retry 3 -H 'Content-Type: application/json' --data-binary @- "$SLACK_WEBHOOK_URL" >/dev/null 2>&1 \
     || echo "Slack post failed"
 }
 RUN_URL="${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
@@ -88,7 +89,8 @@ if [ "$MODE" = verify ]; then
   ok() { echo "OK   $*"; }
   bad() { echo "FAIL $*"; fails=$((fails + 1)); }
   ok "$("$BIN" version | head -1), SHA256 checked at install"
-  [ -n "$HCIO_PING_URL" ] && ok "HCIO_PING_URL set" || bad "HCIO_PING_URL not set"
+  [[ "$HCIO_PING_URL" =~ ^https://hc-ping\.com/[^[:space:]]+$ ]] && ok "HCIO_PING_URL is a Healthchecks.io ping URL" \
+    || bad "HCIO_PING_URL is not an https://hc-ping.com/ URL (the hosted check, not the home one)"
   [ -n "$SLACK_WEBHOOK_URL" ] && ok "SLACK_WEBHOOK_URL set" || bad "SLACK_WEBHOOK_URL not set"
   "$BIN" lsf --max-depth 1 "$REMOTE" >/dev/null 2>&1 && ok "bucket listable" || bad "bucket not listable with this key"
   v=$("$BIN" backend versioning "$REMOTE" 2>/dev/null | tr -d '"' || true)
