@@ -439,3 +439,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the handed-over step followed a restart, but `--verify` read container health once (repeat of the 2026-11-30 checklist rule: every verify step that can follow a (re)start polls).
 - **Fix applied:** `--verify` waits up to 3 minutes while a container is `running starting`.
 - **Rule going forward:** checklist rule already covers it; when a step runs a verify after a restart, check that verify's code polls before handing the step over.
+
+### 2026-12-02 — chat (quoted sed passed through ssh)
+
+- **Trigger:** command failed on the admin Mac
+- **What happened:** the RackPeek MCP step ran `ssh HOST sudo sed -n 's/…"RPK_API_KEY": "\(…\)"…/p' FILE`. ssh joins its arguments into one string that the remote shell parses again, so the quotes and parentheses broke; the login is also root there, so `sudo` wasn't needed.
+- **Root cause:** treated the ssh argument list as if it reached the remote command unchanged, and assumed a non-root login.
+- **Fix applied:** `ssh root@HOST cat FILE | sed …`: only a plain path crosses ssh, the filter runs locally.
+- **Rule going forward:** commands sent over ssh carry no quotes or shell metacharacters on the remote side; read remotely (`cat`), filter locally. The login user comes from one that already worked.
