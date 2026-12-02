@@ -5,7 +5,7 @@
 #                        (he-sto-storagebox-0101). Changed and deleted files go to _changed/<date>,
 #                        removed after CHANGED_DAYS; the box's daily snapshots are managed in iac/hetzner.
 #   --target s3          copy 4: weekly `rclone copy` of 3.archive to Storadera (st-sto-s3-0101). Every
-#                        object is uploaded with object lock GOVERNANCE for S3_LOCK_DAYS; the key has no
+#                        object is uploaded with object lock COMPLIANCE for S3_LOCK_DAYS; the key has no
 #                        Delete. Old versions are removed by the weekly GitHub Actions job, not here.
 #
 #   offsite-copy.sh --target T                  copy (sync or copy, see above)
@@ -36,7 +36,7 @@
 #   SB_REMOTE=he-sto-storagebox-0101       S3_REMOTE=st-sto-s3-0101       crypt remote names
 #   SB_DEST=2.backup  S3_DEST=3.archive    folder inside the crypt remote
 #   CHANGED_DAYS=7                         storagebox: keep _changed/<date> folders this many days
-#   S3_LOCK_DAYS=7                         s3: object lock (GOVERNANCE) on every uploaded object
+#   S3_LOCK_DAYS=7                         s3: object lock (COMPLIANCE) on every uploaded object
 #   S3_ENDPOINT=https://eu-east-1.s3.storadera.com  S3_REGION=eu-east-1
 #   MAX_DURATION=4h                        rclone --max-duration; 0 = no limit (first seeding)
 #   STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"
@@ -162,7 +162,7 @@ preflight() {
   on_disk "$SRC" || { echo "FAIL source $SRC is not on a mounted disk"; n=$((n + 1)); }
   [ -d "$SRC" ] && [ -n "$(ls -A "$SRC" 2>/dev/null)" ] || { echo "FAIL source $SRC missing or empty"; n=$((n + 1)); }
   if [ "$TARGET" = s3 ]; then   # copy 4 is only safe with the lock options in the remote
-    section | grep -E "object_lock_mode=GOVERNANCE" >/dev/null || { echo "FAIL $REMOTE: no object_lock_mode=GOVERNANCE"; n=$((n + 1)); }
+    section | grep -E "object_lock_mode=COMPLIANCE" >/dev/null || { echo "FAIL $REMOTE: no object_lock_mode=COMPLIANCE"; n=$((n + 1)); }
     section | grep -E "object_lock_retain_until_date=${S3_LOCK_DAYS}d" >/dev/null || { echo "FAIL $REMOTE: no object_lock_retain_until_date=${S3_LOCK_DAYS}d"; n=$((n + 1)); }
   fi
   return "$n"
@@ -240,7 +240,7 @@ if [ "$MODE" = setup ]; then
     sk="${sk//\'/\'\'}"   # connection string quoting: a quote inside quotes is doubled
     backend=":s3,provider=Other,endpoint='$S3_ENDPOINT',region=$S3_REGION,access_key_id=$ak"
     backend+=",secret_access_key='$sk',no_check_bucket=true"
-    backend+=",object_lock_mode=GOVERNANCE,object_lock_retain_until_date=${S3_LOCK_DAYS}d:$bucket"
+    backend+=",object_lock_mode=COMPLIANCE,object_lock_retain_until_date=${S3_LOCK_DAYS}d:$bucket"
     p1ref="${S3_OP_PASSWORD:-}"; p2ref="${S3_OP_PASSWORD2:-}"
   fi
   p1=; p2=
@@ -307,9 +307,9 @@ if [ "$MODE" = verify ]; then
       if [ -z "$f" ]; then echo "INFO no object yet to read a lock from"
       else
         meta=$("${RC[@]}" lsjson --stat -M "$REMOTE:$DEST/$f" 2>/dev/null || true)
-        echo "$meta" | grep -i '"object-lock-mode": *"GOVERNANCE"' >/dev/null \
-          && ok "object lock GOVERNANCE on a sample object (until $(echo "$meta" | sed -n 's/.*"object-lock-retain-until-date": *"\([^"]*\)".*/\1/p'))" \
-          || bad "sample object shows no GOVERNANCE lock (or the provider doesn't report it)"
+        echo "$meta" | grep -i '"object-lock-mode": *"COMPLIANCE"' >/dev/null \
+          && ok "object lock COMPLIANCE on a sample object (until $(echo "$meta" | sed -n 's/.*"object-lock-retain-until-date": *"\([^"]*\)".*/\1/p'))" \
+          || bad "sample object shows no COMPLIANCE lock (or the provider doesn't report it)"
       fi
     fi
   else bad "$REMOTE:$DEST not readable"; fi
