@@ -95,7 +95,7 @@ What each dropped layer would have bought, and why it went:
 
 **Off-site copies 3 and 4** (#255, 2026-11-30): [`config-files/mos/offsite-copy.sh`](../../config-files/mos/offsite-copy.sh) on the boot stick, encrypted with rclone crypt.
 - Copy 3, `--target storagebox`: daily 06:00 `rclone sync` of `2.backup` to the Storage Box (`iac/hetzner`), at most 4 h; changed files in `_changed/<date>` for 7 days. Time Machine and RustFS are stopped while it runs.
-- Copy 4, `--target s3`: Saturdays 06:00 `rclone copy` of `3.archive` to Storadera, object lock GOVERNANCE 7 days, key without Delete; old versions removed by the weekly GitHub Actions job.
+- Copy 4, `--target s3`: Saturdays 06:00 `rclone copy` of `3.archive` to Storadera, object lock COMPLIANCE 7 days, key without Delete; old versions removed by the weekly GitHub Actions job.
 - `--check` (cryptcheck) on the 1st (storagebox) and 2nd (s3), `--restore-test` on the 8th and 9th, all at 12:00. Runs wait for each other and for `snapraid-run.sh`.
 - Healthchecks: `offsite-storagebox-<host>` (1 d + 6 h grace), `offsite-s3-<host>` (7 d + 12 h), `offsite-<target>-check-<host>` and `offsite-<target>-restore-<host>` (31 d + 1 d each). A run stopped at the 4 h limit pings `/log` only, so a copy that never completes goes down.
 
