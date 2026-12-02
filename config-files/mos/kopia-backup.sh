@@ -2,7 +2,8 @@
 # kopia-backup.sh: daily Kopia snapshots of appdata and the boot stick on the MOS homenas, as the append-only
 # client mover@<hostname> of the homenas Kopia server (kaywoz/home0ps#475; replaces the MOS Backup plugin).
 #
-# Client: a short-lived container per command (`docker run --rm`), the Kopia server container's own image, so
+# Client: a short-lived container per command (`docker run --rm`, named kr-ccp-kopiabackup-0101 as registered in
+# docker-compose/CONTAINERS.md), the Kopia server container's own image, so
 # client and server always run the same Kopia version and nothing is installed on MOS's RAM root. Root with
 # cap_drop ALL + DAC_READ_SEARCH (reads every app's files, writes only its own state folder), read-only root
 # FS, sources mounted read-only, network proxy-kopia only (reaches the Kopia server container, nothing else).
@@ -66,7 +67,7 @@ case "${1:-}" in
   --verify) MODE=verify ;;
   --test-append-only) MODE=append ;;
   --restore-test) MODE=restore; RESTORE_DIR="${2:-}" ;;
-  -h|--help) sed -n '2,55p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,56p' "$0"; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
 
@@ -99,7 +100,7 @@ HOST=$(printf '%s' "${HOSTNAME%%.*}" | tr '[:upper:]' '[:lower:]')   # read at r
 [[ "$HOST" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "host name '$HOST' is not usable for mover@<host>" >&2; exit 1; }
 KUSER=mover                         # data-moving accounts are always mover@<hostname> (CLAUDE.md §8 Names)
 STATE="$APPDATA/home0ps/kopia-backup"
-JOB_LABEL=home0ps.job=kopia-backup  # marks client containers, so an interrupted run can stop its own
+CLIENT_NAME=kr-ccp-kopiabackup-0101   # the client container (docker-compose/CONTAINERS.md); one at a time
 WORK="$RESTORE_ROOT/.kopia-restore-test"
 IMAGE=""; EXTRA_MOUNTS=()
 
@@ -157,9 +158,13 @@ preflight() {
 }
 
 # kc [-it] ARGS...: one kopia command in a throwaway client container. The lock fds stay with this script.
+# A leftover stopped container of that name is removed; a running one means another command is in progress.
 kc() {
-  local tty=(); [ "${1:-}" = -it ] && { tty=(-it); shift; }
-  docker run --rm ${tty[@]+"${tty[@]}"} --label "$JOB_LABEL" \
+  local tty=() st; [ "${1:-}" = -it ] && { tty=(-it); shift; }
+  st=$(docker inspect -f '{{.State.Running}}' "$CLIENT_NAME" 2>/dev/null || true)
+  [ "$st" != true ] || { echo "kopia-backup: $CLIENT_NAME is running: another kopia-backup command is in progress" >&2; return 1; }
+  [ -z "$st" ] || docker rm -f "$CLIENT_NAME" >/dev/null 2>&1 || true
+  docker run --rm ${tty[@]+"${tty[@]}"} --name "$CLIENT_NAME" \
     --user 0:0 --cap-drop ALL --cap-add DAC_READ_SEARCH --security-opt no-new-privileges:true \
     --read-only --tmpfs /tmp:size=256m --pids-limit 300 --memory "$CLIENT_MEM" --cpus "$CLIENT_CPUS" \
     --network "$KOPIA_NETWORK" \
@@ -170,9 +175,8 @@ kc() {
     "$IMAGE" "$@" 8>&- 9>&-
 }
 stop_clients() {   # an interrupted run: its client container would otherwise keep running
-  local ids; ids=$(docker ps -q --filter "label=$JOB_LABEL" 2>/dev/null || true)
-  # shellcheck disable=SC2086  # one word per ID
-  [ -z "$ids" ] || { log "stopping a running client container"; docker stop -t 30 $ids >/dev/null 2>&1 || true; }
+  [ "$(docker inspect -f '{{.State.Running}}' "$CLIENT_NAME" 2>/dev/null || true)" = true ] || return 0
+  log "stopping the running client container $CLIENT_NAME"; docker stop -t 30 "$CLIENT_NAME" >/dev/null 2>&1 || true
 }
 # newest snapshot of a source: prints "<id> <age in hours>", nothing when there is none
 newest() {
@@ -292,7 +296,7 @@ if [ "$MODE" = dry ]; then
   echo "would stop for the appdata snapshot: ${ids[*]+$(names "${ids[@]}")}"
   [ "${#ids[@]}" -gt 0 ] || echo "     (none running)"
   echo "would run per source ($APPDATA, then $BOOT after the start):"
-  echo "     docker run --rm --label $JOB_LABEL --user 0:0 --cap-drop ALL --cap-add DAC_READ_SEARCH"
+  echo "     docker run --rm --name $CLIENT_NAME --user 0:0 --cap-drop ALL --cap-add DAC_READ_SEARCH"
   echo "       --security-opt no-new-privileges:true --read-only --network $KOPIA_NETWORK --memory $CLIENT_MEM --cpus $CLIENT_CPUS"
   echo "       -v $STATE/{config,cache,logs}:/app/... -v $APPDATA:$APPDATA:ro -v $BOOT:$BOOT:ro"
   echo "       ${IMAGE:-IMAGE} snapshot create SOURCE"

@@ -87,7 +87,7 @@ What each dropped layer would have bought, and why it went:
 
 **Backups of appdata and the boot stick** (#475, kaywoz 2026-12-02): SnapRAID excludes appdata and Docker's folders (live data; #310), so appdata is protected only by the backup chain: Kopia snapshots into the repository in `2.backup/kopia` (copy 1, encrypted, under SnapRAID) → copies 2–4 (#255).
 - [`config-files/mos/kopia-backup.sh`](../../config-files/mos/kopia-backup.sh) on the boot stick, MOS UI cron daily 03:00, restore test Thursdays 12:00. Client `mover@<hostname>` (made with `config-files/ubuntu/kopia-backup.sh --server <host>`): append-only, retention 14 daily / 8 weekly / 12 monthly applied by the server.
-- The client is a short-lived container per run (E10) on `proxy-kopia`, reaching `kr-ccp-kopia-0101` directly with the server certificate's fingerprint pinned; no tailnet grant involved.
+- The client is a short-lived container per command, `kr-ccp-kopiabackup-0101` (E10), on `proxy-kopia`, reaching `kr-ccp-kopia-0101` directly with the server certificate's fingerprint pinned; no tailnet grant involved.
 - The apps and media stacks, Time Machine and RustFS are stopped for the appdata snapshot (seconds to minutes) and started again right after, dependencies first; the Kopia server and infra stay up.
 - Healthchecks: `kopia-backup-<host>` (1 d + 3 h grace), `kopia-restore-<host>` (7 d + 6 h).
 - Cut-over: the MOS Backup plugin (03:00, plain gzip, one copy kept) runs next to it for 14 days, then is disabled and its archives in `2.backup/<host>/` are deleted (they hold `rclone.conf` with every crypt key).
