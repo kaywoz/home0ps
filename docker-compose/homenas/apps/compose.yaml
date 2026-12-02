@@ -426,14 +426,14 @@ services:
     image: machines/filestash:latest
     container_name: kr-ccp-filestash-0101
     restart: unless-stopped
-    # runs as the image's own user `filestash` (uid unverified, likely 1000): the binary is mode 730, so an
-    # arbitrary uid can't execute it. No `user:` override.
+    # runs as the image's own user `filestash`, uid 1000 (its startup check, 2026-12-02): the binary is mode
+    # 730, so an arbitrary uid can't execute it. No `user:` override.
     read_only: true                    # to verify at build
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /app/data/cache:size=512m
+      - /app/data/cache:size=512m,uid=1000,gid=1000   # Filestash refuses to start on a folder it doesn't own
       - /tmp:size=256m
     pids_limit: 200
     mem_limit: 256m
