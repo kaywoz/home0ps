@@ -407,3 +407,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** `cleanup.sh` let curl's stderr through to a public log, and the secret's form wasn't checked; the PR said "public log: counts only" but only rclone's output was kept out.
 - **Fix applied:** every curl in the job sends stderr to /dev/null and logs a fixed message; `--verify` requires an `https://hc-ping.com/` URL.
 - **Rule going forward:** in a public workflow, every command that gets a secret (URL, token, host) runs with its output and errors kept out of the log; check a secret's form in `--verify` before first use.
+
+### 2026-12-02 — mos (Storadera rejects object lock GOVERNANCE)
+
+- **Trigger:** command failed on the host
+- **What happened:** the copy 4 seed (`offsite-copy.sh --target s3`) failed every upload with `InvalidArgument: GOVERNANCE mode not implemented` (HTTP 501). The approved plan and the script set object lock GOVERNANCE 7 days on every upload.
+- **Root cause:** the plan relied on Storadera's permission table listing PutObjectRetention, which says an operation exists, not which lock modes it accepts; the mode was never tried on one object before seeding, and the mock S3 used in tests accepts both modes.
+- **Fix applied:** seed stopped; lock mode to be decided by kaywoz after a one-object test of COMPLIANCE on the bucket.
+- **Rule going forward:** before a job relies on a provider feature with variants (lock modes, storage classes, checksum types), write one test object with the exact variant on the real service and read it back; a mock passing is not evidence.
