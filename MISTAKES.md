@@ -431,3 +431,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** copied `offsite-copy.sh`'s silent `flock -w` without asking what an operator sees while a hand-started run waits; the sandbox tests only covered a lock that was already held with `LOCK_WAIT_MIN=0`.
 - **Fix applied:** each lock is tried at once; when held, the script logs that it waits, for how long and which processes hold it, and logs again when it gets the lock.
 - **Rule going forward:** a script that can wait (locks, readiness polls, retries) prints what it waits for and the deadline before waiting; tests cover a wait that ends in success, not only an immediate timeout.
+
+### 2026-12-02 — mos (verify run straight after a redeploy)
+
+- **Trigger:** check reported false failures on the host
+- **What happened:** after the RackPeek MCP change, kaywoz ran `apps-stack.sh --verify` right after the Arcane redeploy, as told. Two containers were still `starting` and were reported as FAIL.
+- **Root cause:** the handed-over step followed a restart, but `--verify` read container health once (repeat of the 2026-11-30 checklist rule: every verify step that can follow a (re)start polls).
+- **Fix applied:** `--verify` waits up to 3 minutes while a container is `running starting`.
+- **Rule going forward:** checklist rule already covers it; when a step runs a verify after a restart, check that verify's code polls before handing the step over.
