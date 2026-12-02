@@ -138,6 +138,7 @@ prepare() {
   dir "$A/hedgedoc" 2123 2123;           dir "$A/hedgedoc/db" 2123 2123
   dir "$A/hedgedoc/uploads" 2123 2123;   dir "$A/hedgedoc/secrets" 2123 2123
   dir "$A/rackpeek" 1654 1654;           dir "$A/rackpeek/config" 1654 1654
+  dir "$A/rackpeek/secrets" 1654 1654
   dir "$A/cannoncommander" "$SHARE_UID" "$SHARE_GID"; dir "$A/cannoncommander/cache" "$SHARE_UID" "$SHARE_GID"
   dir "$A/filestash" "$fs_uid" "$fs_gid"; dir "$A/filestash/state" "$fs_uid" "$fs_gid"
 
@@ -170,6 +171,18 @@ prepare() {
       (umask 077; openssl rand -hex 32 | tr -d '\n' > "$A/hedgedoc/secrets/session_secret")
       chown 2123:2123 "$A/hedgedoc/secrets/session_secret"
     fi
+  fi
+
+  step "RackPeek API key (MCP server and inventory API)"
+  local rpk="$A/rackpeek/secrets/appsettings.Production.json"
+  if [ -f "$rpk" ]; then ok "present (kept)"
+  elif [ "$MODE" = dry ]; then note "would generate $rpk"
+  else
+    # must exist before the stack starts: a missing bind-mount source becomes a directory
+    (umask 077; printf '{ "RPK_API_KEY": "%s" }\n' "$(openssl rand -hex 32)" > "$rpk")
+    chown 1654:1654 "$rpk"
+    grep -E '"RPK_API_KEY": "[0-9a-f]{64}"' "$rpk" >/dev/null && ok "generated (600, 1654; 64 hex characters)" \
+      || { echo "Writing $rpk failed." >&2; exit 1; }
   fi
 
   step "CannonCommander config.yaml (admin password)"
@@ -292,6 +305,7 @@ verify() {
   check_file "$A/mediasort/secrets/llm" 2104
   check_file "$A/hedgedoc/secrets/session_secret" 2123
   check_file "$A/cannoncommander/config.yaml" "$SHARE_UID"
+  check_file "$A/rackpeek/secrets/appsettings.Production.json" 1654
 
   step "containers"
   local c st

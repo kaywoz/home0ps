@@ -194,9 +194,9 @@ What each dropped layer would have bought, and why it went:
 | Atuin | `:latest`, SQLite | upstream's `latest` lags (A-Q8) |
 | HedgeDoc | SQLite; session secret as the Docker secret `sessionsecret`; `latest` = 1.12.0 | HedgeDoc reads secrets by name; upstream withdrew 1.12.1/1.12.2 |
 | Filestash | image's own user, no `user:` | its binary is mode 730; `/admin/setup` is open until an admin password is set: set it right after the first start |
-| RackPeek | uid 1654; **no authentication on its UI** | admins only, by grant (A-Q11) |
+| RackPeek | uid 1654; **no authentication on its UI**; API key as `appsettings.Production.json` (600, 1654) mounted into `/app` | admins only, by grant (A-Q11); the key gates `/mcp` and the inventory API, and RackPeek has no `*_FILE` support |
 
-**Secrets:** mediasort `token`, `tmdb`, `llm`; paperless `secret_key`, `redis_url`, `redis.conf`; CannonCommander `config.yaml`; Immich `db_password` (two copies, one per uid), `redis_password`, `valkey.conf`; HedgeDoc `session_secret`; Warrior `projects/config.json`; Filestash's admin hash in its `config.json`; ArchiveBox's superuser in its database.
+**Secrets:** mediasort `token`, `tmdb`, `llm`; paperless `secret_key`, `redis_url`, `redis.conf`; CannonCommander `config.yaml`; Immich `db_password` (two copies, one per uid), `redis_password`, `valkey.conf`; HedgeDoc `session_secret`; RackPeek `appsettings.Production.json` (API key); Warrior `projects/config.json`; Filestash's admin hash in its `config.json`; ArchiveBox's superuser in its database.
 
 **Tailscale follow-ups:** add `svc:paperless`, `svc:cannoncommander`, `svc:immich`, `svc:atuin`, `svc:hedgedoc`, `svc:filestash`, `svc:rackpeek`, auto-approved for `tag:storage`, a grant per Service (Atuin: every syncing machine). `svc:archivebox` and `svc:archivewarrior` already auto-approve `tag:storage`. Retire the mover's grant to `tag:docker:8089` (the mover is local now), the Hawser grant, the apps VM's monitoring grants and its Cockpit Service.
 **UniFi follow-ups:** internet-only rules for both archiver addresses (block RFC1918 and the other VLANs); allow the homenas → them on 5797 and 8001; **device isolation on VLAN 31** (G9).
