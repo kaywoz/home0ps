@@ -415,3 +415,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the plan relied on Storadera's permission table listing PutObjectRetention, which says an operation exists, not which lock modes it accepts; the mode was never tried on one object before seeding, and the mock S3 used in tests accepts both modes.
 - **Fix applied:** seed stopped; lock mode to be decided by kaywoz after a one-object test of COMPLIANCE on the bucket.
 - **Rule going forward:** before a job relies on a provider feature with variants (lock modes, storage classes, checksum types), write one test object with the exact variant on the real service and read it back; a mock passing is not evidence.
+
+### 2026-12-02 — chat (recovery drill ended without a message)
+
+- **Trigger:** command failed on the host ("i did not get: restored: …")
+- **What happened:** the copy 3 recovery drill for the admin Mac ran under `set -euo pipefail` and picked a file with `rclone lsf -R … | head -n 1`. It ended without the `restored:` line or any error; most likely `head` closed the pipe, rclone exited non-zero and `pipefail` + `set -e` stopped the script silently (not confirmed from the host's output).
+- **Root cause:** a `pipefail` block piped into a command that stops reading early (same class as the checklist's `grep -q` rule), and no `ERR` trap naming the line; the recursive listing also covered all of `2.backup`.
+- **Fix applied:** the drill lists into a file first, picks from that file, lists only `2.backup/kopia`, and has an `ERR` trap that prints the failing step.
+- **Rule going forward:** in `pipefail` commands, never pipe a producer into `head`, `grep -q` or anything that stops reading early; write to a file or variable first. Every multi-step block handed to kaywoz has an `ERR` trap that names the step.
