@@ -423,3 +423,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** a `pipefail` block piped into a command that stops reading early (same class as the checklist's `grep -q` rule), and no `ERR` trap naming the line; the recursive listing also covered all of `2.backup`.
 - **Fix applied:** the drill lists into a file first, picks from that file, lists only `2.backup/kopia`, and has an `ERR` trap that prints the failing step.
 - **Rule going forward:** in `pipefail` commands, never pipe a producer into `head`, `grep -q` or anything that stops reading early; write to a file or variable first. Every multi-step block handed to kaywoz has an `ERR` trap that names the step.
+
+### 2026-12-02 — mos (kopia-backup.sh waited on a lock without saying so)
+
+- **Trigger:** wrong result on the host ("it just waits here")
+- **What happened:** the first `kopia-backup.sh` run on the homenas printed nothing and sat still. It was most likely waiting up to 120 min per lock for an off-site or SnapRAID run (holder not yet confirmed); the script logs only when the wait times out.
+- **Root cause:** copied `offsite-copy.sh`'s silent `flock -w` without asking what an operator sees while a hand-started run waits; the sandbox tests only covered a lock that was already held with `LOCK_WAIT_MIN=0`.
+- **Fix applied:** each lock is tried at once; when held, the script logs that it waits, for how long and which processes hold it, and logs again when it gets the lock.
+- **Rule going forward:** a script that can wait (locks, readiness polls, retries) prints what it waits for and the deadline before waiting; tests cover a wait that ends in success, not only an immediate timeout.

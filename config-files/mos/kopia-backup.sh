@@ -242,10 +242,27 @@ start_stacks() {
 # ---------------------------------------------------------------- locks
 # never next to offsite-copy.sh or snapraid-run.sh: same order as offsite-copy.sh (8, then 9), so no deadlock.
 # Note: snapraid-run.sh skips its night when this run still holds lock 9 at 04:30.
+# lock_holders FILE: "PID command" of the other processes holding FILE open (MOS ships no lsof); called in a
+# subshell that closed fds 8 and 9 first, so it doesn't list itself
+lock_holders() {
+  local d pid
+  for d in /proc/[0-9]*/fd/*; do
+    [ "$(readlink "$d" 2>/dev/null)" = "$1" ] || continue
+    pid=${d#/proc/}; pid=${pid%%/*}
+    [ "$pid" = "$$" ] && continue
+    printf '%s %s\n' "$pid" "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | cut -c1-100)"
+  done | sort -u
+}
+take_lock() {   # take_lock FD FILE: at once, or say who holds it and wait up to LOCK_WAIT_MIN
+  flock -n "$1" && return 0
+  log "waiting up to $LOCK_WAIT_MIN min for $2, held by: $(exec 8>&- 9>&-; lock_holders "$2" | tr '\n' ';')"
+  flock -w $((LOCK_WAIT_MIN * 60)) "$1" || return 1
+  log "got $2, continuing"
+}
 take_locks() {
   mkdir -p /run/offsite-copy /run/snapraid-run
   exec 8>/run/offsite-copy/lock 9>/run/snapraid-run/lock
-  flock -w $((LOCK_WAIT_MIN * 60)) 8 && flock -w $((LOCK_WAIT_MIN * 60)) 9
+  take_lock 8 /run/offsite-copy/lock && take_lock 9 /run/snapraid-run/lock
 }
 
 CLEANUP=:; PINGED=0   # PINGED=1 once the final ping went out; an interrupted run still ends in /fail
