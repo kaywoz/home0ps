@@ -61,7 +61,7 @@ What each dropped layer would have bought, and why it went:
   |---|---|---|
   | 20xx | media | 2001 Jellyfin, 2002 Komga (Homey: root, E3) |
   | 21xx | apps | 2104 mediasort, 2105 paperless, 2106 paperless Redis, 2111 Immich server, 2112 Immich ML, 2113 Immich Postgres, 2114 Immich Valkey, 2121 Atuin, 2123 HedgeDoc; CannonCommander runs as the Samba-only data user (A-Q2) |
-  | image uids | apps | ArchiveBox 911, ArchiveTeam Warrior 1000, RackPeek 1654, Filestash its image's own user (unverified, likely 1000: A-Q10) |
+  | image uids | apps | ArchiveBox 911, ArchiveTeam Warrior 1000, RackPeek 1654, Filestash its image's own user, 1000 (its startup check, 2026-12-02; A-Q10) |
   | 22xx | infra | 2201 cloudflared; Beszel agent 65534; socket proxy root (E6) |
   | 23xx | storage | 2301 Kopia, 2302 RustFS, 2303 Time Machine share owner (the process is root, E4) |
 
@@ -193,7 +193,7 @@ What each dropped layer would have bought, and why it went:
 | ArchiveTeam Warrior | **E2:** uid 1000, not `read_only`; `http_password` in a pre-made `projects/config.json` (600) | `/home/warrior/data` holds its `wget-at` binaries; the UI has no login without it |
 | Atuin | `:latest`, SQLite | upstream's `latest` lags (A-Q8) |
 | HedgeDoc | SQLite; session secret as the Docker secret `sessionsecret`; `latest` = 1.12.0 | HedgeDoc reads secrets by name; upstream withdrew 1.12.1/1.12.2 |
-| Filestash | image's own user, no `user:` | its binary is mode 730; `/admin/setup` is open until an admin password is set: set it right after the first start |
+| Filestash | image's own user (1000), no `user:`; cache tmpfs owned 1000 | its binary is mode 730, and it refuses to start on a folder it doesn't own; `/admin/setup` is open until an admin password is set: set it right after the first start |
 | RackPeek | uid 1654; **no authentication on its UI**; API key as `appsettings.Production.json` (600, 1654) mounted into `/app` | admins only, by grant (A-Q11); the key gates `/mcp` and the inventory API, and RackPeek has no `*_FILE` support |
 
 **Secrets:** mediasort `token`, `tmdb`, `llm`; paperless `secret_key`, `redis_url`, `redis.conf`; CannonCommander `config.yaml`; Immich `db_password` (two copies, one per uid), `redis_password`, `valkey.conf`; HedgeDoc `session_secret`; RackPeek `appsettings.Production.json` (API key); Warrior `projects/config.json`; Filestash's admin hash in its `config.json`; ArchiveBox's superuser in its database.
