@@ -45,6 +45,7 @@ Names reserved by the homenas stacks ([`homenas/README.md`](homenas/README.md)).
 | `kr-ccp-archivebox-0101` | homenas (MOS), apps stack | [`homenas/apps/compose.yaml`](homenas/apps/compose.yaml) |
 | `kr-ccp-archivewarrior-0101` | homenas (MOS), apps stack | [`homenas/apps/compose.yaml`](homenas/apps/compose.yaml) |
 | `kr-ccp-scrutinycollector-0101` | homenas (MOS), storage stack (run from MOS cron) | [`homenas/storage/compose.yaml`](homenas/storage/compose.yaml) |
+| `kr-ccp-kopiabackup-0101` | homenas (MOS), Kopia backup client (`docker run --rm` from MOS cron, no stack) | [`config-files/mos/kopia-backup.sh`](../config-files/mos/kopia-backup.sh) |
 | `kr-ccp-socketproxy-0101` | homenas (MOS), infra stack (profile `monitoring`, off) | [`homenas/infra/compose.yaml`](homenas/infra/compose.yaml) |
 | `kr-ccp-beszelagent-0101` | homenas (MOS), infra stack (profile `monitoring`, off) | [`homenas/infra/compose.yaml`](homenas/infra/compose.yaml) |
 

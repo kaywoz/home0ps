@@ -1,0 +1,24 @@
+# /boot/config/home0ps/kopia-backup.conf: YOUR settings for kopia-backup.sh (host-local, not in git;
+# 600 root: HC_PING_KEY is a secret). Every line is optional; the script's defaults are shown.
+#MOS_DOCKER=/var/mergerfs/merger-nvme/disk1/mos-docker   # disk path, never /mnt/merger-*
+#BOOT=/boot
+#KOPIA_CONTAINER=kr-ccp-kopia-0101
+#KOPIA_PORT=51515
+#KOPIA_NETWORK=proxy-kopia
+#KOPIA_CERT=                 # default: <appdata>/kopia/config/tls.crt
+#STOP_PROJECTS="apps media"  # compose projects stopped for the appdata snapshot; empty = none
+#STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"   # empty = none
+#STOP_TIMEOUT=60
+#START_WAIT_S=180
+#CLIENT_MEM=1g
+#CLIENT_CPUS=2
+#LOCK_WAIT_MIN=120
+#MAX_AGE_H=26
+#MAX_RESTORE_AGE_D=8
+#RESTORE_MAX_MB=256
+#RESTORE_ROOT=/mnt/merger-nvme
+#LOG_FILE=/var/log/kopia-backup.log
+#LOG_MAX_KB=1024
+#EVENT_FILE=/boot/config/home0ps/kopia-backup.events
+#HC_URL=                     # default: https://healthchecks.<tailnet>.ts.net, tailnet read at run time
+HC_PING_KEY=                 # from op://home0ps/healthchecks-ping-key, written from the admin Mac
