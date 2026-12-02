@@ -451,11 +451,14 @@ services:
       retries: 3
 
   # RackPeek: homelab inventory. Its web UI has no authentication: Tailscale only (svc:rackpeek, admins).
+  # MCP server at /mcp and the inventory API: on only with RPK_API_KEY, sent as X-Api-Key.
   rackpeek:
     image: aptacode/rackpeek:latest
     container_name: kr-ccp-rackpeek-0101
     restart: unless-stopped
     user: "1654:1654"                  # the image's own uid; its dirs are owned 1654
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production   # loads appsettings.Production.json (the API key)
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -467,6 +470,8 @@ services:
     cpus: 0.5
     volumes:
       - ${APPDATA}/rackpeek/config:/app/config   # config.yaml, data-protection keys
+      # RPK_API_KEY as a file, not env: Arcane's API shows container env (apps-stack.sh writes it, 600)
+      - ${APPDATA}/rackpeek/secrets/appsettings.Production.json:/app/appsettings.Production.json:ro
     ports:
       - "127.0.0.1:8081:8080"          # svc:rackpeek; container port to verify at build
     networks:
