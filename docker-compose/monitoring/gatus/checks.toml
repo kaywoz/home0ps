@@ -37,6 +37,8 @@ url-path = "/.well-known/mta-sts.txt"   # mail policy file; the host has nothing
 "39580102.krypi.net" = "SendGrid domain verification, not a web service"
 "em1932.krypi.net" = "SendGrid sender authentication, not a web service"
 "url1230.krypi.net" = "SendGrid link branding, not a web service"
+"ghpages.krypi.net" = "meta: GitHub Pages helper name, not a site of its own (kaywoz, 2026-12-03)"
+"kaywoz.krypi.net" = "meta: GitHub Pages helper name, not a site of its own (kaywoz, 2026-12-03)"
 
 # Every alert goes to Slack (one channel: the webhook in the host-local alerting.yaml); a check that stays
 # down reminds again after this long.
