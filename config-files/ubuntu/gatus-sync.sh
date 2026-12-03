@@ -95,7 +95,7 @@ sync_now() {
   fi
   n=$(grep -c '^  - name:' "$t")
   if cmp -s "$t" "$LIVE"; then ok "$n checks from main@$rev: unchanged"
-  elif [ "$MODE" = dry ]; then note "$n checks from main@$rev would replace the live file:"; diff -u "$LIVE" "$t" || true
+  elif [ "$MODE" = dry ]; then note "$n checks from main@$rev would replace the live file:"; diff -u "$( [ -f "$LIVE" ] && echo "$LIVE" || echo /dev/null)" "$t" || true
   else install -m 644 "$t" "$LIVE" && ok "$n checks from main@$rev: installed (Gatus reloads it)"; fi
   rm -f "$t"
   [ "$MODE" = dry ] || ping_hc ""
