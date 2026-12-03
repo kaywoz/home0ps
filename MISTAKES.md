@@ -487,3 +487,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the local test faked `tailscale` but not systemd, so `--setup` → `--verify` was never run as a pair.
 - **Fix applied:** `--setup` starts the service for the first run (PR 513).
 - **Rule going forward:** a script whose `--verify` reads state written by another path (a systemd run, a timer) has its setup produce that state through the same path; test setup followed by verify in one run.
+
+### 2026-12-03 — monitoring (monitoring host missing from its own ICMP checks)
+
+- **Trigger:** wrong result on the host
+- **What happened:** the hardware checks read only `Peer` from `tailscale status --json`; the monitoring host itself is under `Self`, so it got no ping check.
+- **Root cause:** built the test fixture from memory of the JSON (a `Peer` map only) instead of from a real status output.
+- **Fix applied:** `Self` joins the ICMP targets (PR 515).
+- **Rule going forward:** fixtures for a tool's JSON are taken from that tool's real output or its source struct (`ipnstate.Status`), not written from memory.
