@@ -13,6 +13,7 @@
 #   ./gatus-set-password.sh, ./dozzle-setup.sh (both from /srv/docker), the Healthchecks admin
 #   (docker compose exec healthchecks /opt/healthchecks/manage.py createsuperuser), Beszel's first login and
 #   "Add system" with host 172.31.250.1 port 45876, gatus/config/heartbeat.yaml and alerting.yaml.
+#   Generated Gatus checks: ./config-files/ubuntu/gatus-sync.sh --setup (timer, from main).
 # Settings (environment, optional):
 #   STACK_DIR=/srv/docker     where the stack lives (CLAUDE.md §8 host layout)
 set -Eeuo pipefail
@@ -24,7 +25,7 @@ case "${1:-}" in
   --dry-run) MODE=dry ;;
   --serve) MODE=serve ;;
   --verify) MODE=verify ;;
-  -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac

@@ -1,0 +1,59 @@
+# Gatus checks generated from git (docker-compose/monitoring/gatus/checks.toml): every Tailscale Service
+# and every krypi.net web record is checked or skipped, and Gatus starts on the rendered config.
+# Read-only: no secrets, no deploy. The monitoring host renders and installs the real file itself
+# (config-files/ubuntu/gatus-sync.sh, pull from main).
+name: check gatus
+
+on:
+  pull_request:
+    paths:
+      - "iac/tailscale-services/**"
+      - "iac/tailscale/policy.hujson"
+      - "iac/cloudflare/records_*.tf"
+      - "docker-compose/monitoring/gatus/**"
+      - "docker-compose/monitoring/gatus-render.py"
+      - ".github/workflows/check-gatus.yml"
+  push:
+    branches: [main]
+    paths:
+      - "iac/tailscale-services/**"
+      - "iac/tailscale/policy.hujson"
+      - "iac/cloudflare/records_*.tf"
+      - "docker-compose/monitoring/gatus/**"
+      - "docker-compose/monitoring/gatus-render.py"
+      - ".github/workflows/check-gatus.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-gatus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Every service and record is checked or skipped
+        run: python docker-compose/monitoring/gatus-render.py --src . --check
+
+      - name: Gatus starts on the rendered config
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d); mkdir -p "$d/config" "$d/data"; chmod 777 "$d/data"
+          cp docker-compose/monitoring/gatus/config/config.yaml "$d/config/"
+          python docker-compose/monitoring/gatus-render.py --src . --suffix example.ts.net > "$d/config/services.yaml"
+          docker run -d --name gatus -e GATUS_CONFIG_PATH=/config \
+            -v "$d/config:/config:ro" -v "$d/data:/data" twinproduction/gatus:latest >/dev/null
+          sleep 15
+          docker logs gatus 2>&1 | grep -iE 'panic|error|invalid' | grep -v 'endpoint' || true
+          [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' gatus)" = "true 0" ] \
+            || { docker logs gatus 2>&1 | tail -40; echo "Gatus didn't stay up on the rendered config"; exit 1; }
+          echo "Gatus up with $(grep -c '^  - name:' "$d/config/services.yaml") generated checks"

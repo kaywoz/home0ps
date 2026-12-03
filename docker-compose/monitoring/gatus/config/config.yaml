@@ -5,6 +5,12 @@ storage:
 ui:
   title: monitoring
 
+# An invalid update keeps the running config instead of crashing Gatus (services.yaml is rendered
+# by gatus-sync.sh every 15 min; CI starts Gatus on the rendered config before merge).
+skip-invalid-config-update: true
+
+# Tailscale Services and krypi.net records are checked from services.yaml, generated from git
+# (docker-compose/monitoring/gatus/checks.toml). Add only checks that aren't a service or a record here.
 endpoints:
   # --- External checks (internet) ---
   # Cloudflare Access apps: expect the redirect to Access; a 200 means auth is gone.
