@@ -1,0 +1,64 @@
+# Health badges for the README: joins the tailnet as an ephemeral tag:ci node, reads Gatus's public badge
+# routes over svc:gatus for the tailnet and public groups (never hardware: device names) and publishes
+# them to the orphan branch `badges` (one commit, rewritten only when a badge changed). The README embeds
+# badges/status.svg. Off until the repo variable BADGES_ENABLED is "true".
+# Secrets: TS_BADGES_OAUTH_CLIENT_ID / TS_BADGES_OAUTH_SECRET (OAuth client, auth_keys write, tag:ci only).
+# Reach: iac/tailscale/policy.hujson grants tag:ci tcp:443 to svc:gatus and nothing else.
+name: publish badges
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-badges
+  cancel-in-progress: false
+
+jobs:
+  badges:
+    if: vars.BADGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_BADGES_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_BADGES_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Fetch badges from Gatus
+        run: |
+          set -euo pipefail
+          suffix=$(tailscale status --json | python -c 'import sys,json; print((json.load(sys.stdin).get("MagicDNSSuffix") or "").rstrip("."))')
+          [ -n "$suffix" ] || { echo "no MagicDNS suffix"; exit 1; }
+          echo "::add-mask::$suffix"
+          python docker-compose/monitoring/gatus-render.py --src . --list tailnet,public > "$RUNNER_TEMP/checks.json"
+          python docker-compose/monitoring/gatus-badges.py --list "$RUNNER_TEMP/checks.json" \
+            --base "https://gatus.$suffix" --out "$RUNNER_TEMP/badges"
+
+      - name: Publish to the badges branch when changed
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/badges"
+          if git fetch -q --depth 1 origin badges 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/old" && git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/old"
+            diff -rq "$RUNNER_TEMP/old" "$out" >/dev/null && { echo "badges unchanged"; exit 0; }
+          fi
+          cd "$out"
+          git init -q -b badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "badges: Gatus health $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" badges
+          echo "badges published"

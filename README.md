@@ -4,6 +4,10 @@ Personal home-lab and home-ops repo: Docker Compose service stacks, infrastructu
 
 ![Static Badge](https://img.shields.io/badge/Free_&_Open_source-GPL_V3-green)
 
+![home0ps status](https://raw.githubusercontent.com/kaywoz/home0ps/badges/status.svg)
+
+Service health from Gatus, refreshed every 15 min ([per-check badges](https://github.com/kaywoz/home0ps/tree/badges)).
+
 > [!IMPORTANT]
 > The content of this repository is provided "as is", with no guarantee that the information is complete or error-free.
 > The techniques and tools discussed here come with inherent risks.

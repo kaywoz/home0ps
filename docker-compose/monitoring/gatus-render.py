@@ -219,6 +219,16 @@ def plan(root, peers=None):
     return eps, errors
 
 
+def gatus_key(group, name):
+    """Gatus's endpoint key (config/key/key.go): <group>_<name>, lowercased, separators replaced by -."""
+    def san(v):
+        v = v.strip().lower()
+        for c in "/_.,  #+&":
+            v = v.replace(c, "-")
+        return v
+    return f"{san(group)}_{san(name)}"
+
+
 def q(v):
     return json.dumps(v)   # a JSON string is a valid YAML double-quoted scalar
 
@@ -255,6 +265,8 @@ def main():
     a.add_argument("--src", required=True, type=pathlib.Path)
     a.add_argument("--suffix", help="tailnet MagicDNS suffix, e.g. example.ts.net")
     a.add_argument("--check", action="store_true")
+    a.add_argument("--list", metavar="GROUPS",
+                   help="comma-separated groups: print [{group, name, key}] as JSON (badges; no hardware)")
     a.add_argument("--timezone", default="UTC",
                    help="IANA zone for maintenance windows: the monitoring host's own (gatus-sync.sh)")
     a.add_argument("--peers", type=pathlib.Path, help="`tailscale status --json` output: ICMP checks for granted peers")
@@ -265,6 +277,13 @@ def main():
         print(f"error: {e}", file=sys.stderr)
     if errors:
         sys.exit(1)
+    if args.list:
+        groups = set(args.list.split(","))
+        if "hardware" in groups:
+            sys.exit("--list: hardware is never published (device names)")
+        print(json.dumps([{"group": e["group"], "name": e["name"], "key": gatus_key(e["group"], e["name"])}
+                          for e in eps if e["group"] in groups], indent=1))
+        return
     if args.check:
         n = {g: sum(e["group"] == g for e in eps) for g in ("tailnet", "public", "hardware")}
         print(f"ok: {n['tailnet']} tailnet, {n['public']} public, {n['hardware']} hardware checks")

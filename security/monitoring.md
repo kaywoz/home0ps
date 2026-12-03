@@ -12,7 +12,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 | Services reachable from LAN/internet | UIs only as Tailscale Services on 443 (`svc:gatus`, `svc:beszel`, `svc:dozzle`, `svc:healthchecks`, `svc:cockpit-sexy`); all ports on `127.0.0.1`, Beszel agent on `172.31.250.1` (bridge gateway only) |
 | Non-tailnet inbound | Only LAN syslog (UDP/TCP 514), restricted to LAN ranges, not on the Tailscale interface — kaywoz/home0ps#97 (blocked until off-box logging, kaywoz/home0ps#180) |
 | Tailscale feature abuse | `tag:monitoring` and `tag:cockpit` only (no `tag:observed`); no `--accept-routes`; stale nodes removed. Tailscale SSH on: privusers only, admin account only, 24h check, never root (`sshTests`); sshd stays on the LAN address as break-glass |
-| Over-broad tailnet access | Admin grant to the `svc:*` list on 443; explicit outbound grants per flow (Beszel agent pull on 45876, Dozzle reads remote hosts' read-only socket proxies on 2375; Homelable status checks read every Service UI on 443 except `svc:arcane`, `svc:pocket-id` included; Caddy asks `svc:tinyauth` on 443 for forward-auth); observed hosts may push only to `svc:healthchecks` and `svc:beszel` (Beszel agent WebSocket), each with an ACL test. One write flow out: its own backup to `svc:kopia` on 443 (append-only by Kopia ACL) |
+| Over-broad tailnet access | Admin grant to the `svc:*` list on 443; explicit outbound grants per flow (Beszel agent pull on 45876, Dozzle reads remote hosts' read-only socket proxies on 2375; Homelable status checks read every Service UI on 443 except `svc:arcane`, `svc:pocket-id` included; Caddy asks `svc:tinyauth` on 443 for forward-auth); observed hosts may push only to `svc:healthchecks` and `svc:beszel` (Beszel agent WebSocket), each with an ACL test. GitHub Actions (`publish-badges.yml`, ephemeral `tag:ci` node) may reach only `svc:gatus` on 443, for Gatus's unauthenticated badge routes One write flow out: its own backup to `svc:kopia` on 443 (append-only by Kopia ACL) |
 
 ## Authentication
 
@@ -61,6 +61,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 - Healthchecks secrets are env vars (visible via the socket proxy).
 - Dozzle → remote socket proxies is plain HTTP inside WireGuard (no TLS of its own); the ACL grant (tcp:2375, `tag:monitoring` only) is the gate, and the proxies only allow read calls. Dozzle documents remote-host mode as superseded by agents (no upstream support for its issues).
 - Gatus doesn't log failed logins.
+- Health of the tailnet and public checks is public on the `badges` branch (names already in git; hardware never published). Gatus's badge routes need no login, so anything with the `tag:ci` grant can read every check's state.
 
 ## Open issues
 
