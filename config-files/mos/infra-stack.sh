@@ -13,6 +13,7 @@
 #   bash $H/infra-stack.sh --dry-run   show what would change
 #   bash $H/infra-stack.sh             folders and secrets, the Arcane project's env (and compose.yaml, for reference)
 #   bash $H/infra-stack.sh --client-secret   Tinyauth's client secret from Pocket ID (read -s), restarts Tinyauth
+#   bash $H/infra-stack.sh --whitelist       the email(s) allowed to sign in to Tinyauth, restarts Tinyauth
 #   bash $H/infra-stack.sh --serve     svc:pocket-id, svc:tinyauth (after the Tailscale PRs are merged)
 #   bash $H/infra-stack.sh --verify    check everything, change nothing; exit 1 on a failure
 #
@@ -36,6 +37,7 @@ case "${1:-}" in
   --dry-run) MODE=dry ;;
   --serve) MODE=serve ;;
   --client-secret) MODE=secret ;;
+  --whitelist) MODE=whitelist ;;
   --verify) MODE=verify ;;
   -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
   "") ;;
@@ -117,6 +119,18 @@ prepare() {
     fi
   fi
 
+  step "Tinyauth sign-in whitelist"
+  # Tinyauth's ACL policy is deny: an empty whitelist admits nobody (v5.2.0 auth_service.go IsEmailWhitelisted).
+  # The file holds email addresses (PII), so it lives only here, never in git.
+  if [ -s "$TA_SEC/oauth_whitelist" ]; then ok "present (kept; replace with: bash $0 --whitelist)"
+  elif [ -f "$TA_SEC/oauth_whitelist" ]; then note "empty: nobody can sign in until bash $0 --whitelist"
+  else
+    note "create an empty placeholder $TA_SEC/oauth_whitelist (600, $TA_UID)"
+    if [ "$MODE" != dry ]; then
+      (umask 077; : > "$TA_SEC/oauth_whitelist"); chown "$TA_UID:$TA_UID" "$TA_SEC/oauth_whitelist"
+    fi
+  fi
+
   step "the Arcane project's env (and compose.yaml, for reference)"
   local tn ip
   tn=$(tailnet); ip=$(tailscale ip -4 | head -1)
@@ -156,11 +170,13 @@ Next (first time, or the split from the old MOS stack "infra": README, "Split of
   2. Once the Tailscale PR for the Services is merged: bash $0 --serve
   3. Pocket ID (https://pocket-id.$tn.ts.net/setup): create the first admin and register a passkey. Then
      Administration -> User Groups: group "admins", add yourself. Administration -> OIDC Clients -> Add:
-     name Tinyauth, client ID "$TINYAUTH_CLIENT_ID" (set custom client ID), confidential, PKCE on,
+     name Tinyauth, confidential, client ID "$TINYAUTH_CLIENT_ID" (Set custom client ID; if you keep the generated
+     ID, put TINYAUTH_CLIENT_ID=<it> in $H/infra-stack.conf, re-run bash $0 and update the Arcane project's env), PKCE on,
      callback https://tinyauth.$tn.ts.net/api/oauth/callback/pocketid, allowed user groups: admins only.
      Save and copy the client secret.
   4. bash $0 --client-secret     (paste the secret; Tinyauth restarts)
-  5. bash $0 --verify
+  5. bash $0 --whitelist         (your Pocket ID email; Tinyauth restarts)
+  6. bash $0 --verify
 MSG
 }
 
@@ -173,6 +189,25 @@ client_secret() {
   case "$s" in *[[:space:]]*) echo "Contains whitespace: not a Pocket ID secret, nothing written." >&2; exit 1 ;; esac
   (umask 077; printf '%s' "$s" > "$TA_SEC/client_secret"); unset s
   chown "$TA_UID:$TA_UID" "$TA_SEC/client_secret"; ok "written (600, $TA_UID) for client ID $TINYAUTH_CLIENT_ID"
+  if docker inspect kr-ccp-tinyauth-0101 >/dev/null 2>&1; then
+    docker restart kr-ccp-tinyauth-0101 >/dev/null && ok "kr-ccp-tinyauth-0101 restarted"
+  else note "kr-ccp-tinyauth-0101 not created yet: deploy the Arcane project \"infra\""
+  fi
+}
+
+whitelist() {
+  step "Tinyauth sign-in whitelist (each Pocket ID user's email exactly as Pocket ID shows it: the match is exact)"
+  [ -d "$TA_SEC" ] || { echo "$TA_SEC missing: run bash $0 first." >&2; exit 1; }
+  local e list=""
+  while :; do
+    read -r -p "  email (empty line to finish): " e < /dev/tty
+    [ -n "$e" ] || break
+    case "$e" in *[[:space:],]*|*@*@*|@*|*@) echo "  not one email address, skipped" >&2; continue ;; *@*) ;; *) echo "  no @, skipped" >&2; continue ;; esac
+    list="$list$e"$'\n'
+  done
+  [ -n "$list" ] || { echo "No address: nothing written." >&2; exit 1; }
+  (umask 077; printf '%s' "$list" > "$TA_SEC/oauth_whitelist")
+  chown "$TA_UID:$TA_UID" "$TA_SEC/oauth_whitelist"; ok "written (600, $TA_UID): $(grep -c . "$TA_SEC/oauth_whitelist") address(es)"
   if docker inspect kr-ccp-tinyauth-0101 >/dev/null 2>&1; then
     docker restart kr-ccp-tinyauth-0101 >/dev/null && ok "kr-ccp-tinyauth-0101 restarted"
   else note "kr-ccp-tinyauth-0101 not created yet: deploy the Arcane project \"infra\""
@@ -196,6 +231,9 @@ verify() {
   check_file "$POC_SEC/encryption_key" "$POC_UID"
   check_file "$TA_SEC/client_secret" "$TA_UID"
   [ -s "$TA_SEC/client_secret" ] && ok "Tinyauth client secret set" || bad "Tinyauth client secret empty (bash $0 --client-secret)"
+  check_file "$TA_SEC/oauth_whitelist" "$TA_UID"
+  local n; n=$(grep -c '@' "$TA_SEC/oauth_whitelist" 2>/dev/null) || n=0
+  [ "$n" -gt 0 ] && ok "Tinyauth whitelist: $n address(es)" || bad "Tinyauth whitelist empty: nobody can sign in (bash $0 --whitelist)"
   step "containers"
   local c st i
   for c in $CONTAINERS; do
@@ -244,6 +282,8 @@ verify() {
     echo "$env" | grep -E '^TINYAUTH_AUTH_USERS(FILE)?=.' >/dev/null && bad "Tinyauth: local users configured" || ok "Tinyauth: no local users (sign-in only via Pocket ID)"
     echo "$env" | grep -Fx 'TINYAUTH_LABELPROVIDER=none' >/dev/null && ok "Tinyauth: label provider off" || bad "Tinyauth: label provider not 'none'"
     echo "$env" | grep -Fx 'TINYAUTH_AUTH_SECURECOOKIE=true' >/dev/null && ok "Tinyauth: secure cookies" || bad "Tinyauth: secure cookies off"
+    echo "$env" | grep -Fx 'TINYAUTH_OAUTH_PROVIDERS_POCKETID_WHITELISTFILE=/run/secrets/tinyauth_oauth_whitelist' >/dev/null \
+      && ok "Tinyauth: sign-in whitelist from file" || bad "Tinyauth: no whitelist file set (older compose.yaml: redeploy the Arcane project 'infra')"
     # Tinyauth's token and userinfo calls go to Pocket ID over pocketid-backchannel (busybox wget in the image)
     docker exec kr-ccp-tinyauth-0101 wget -qO /dev/null -T 5 http://kr-ccp-pocketid-0101:1411/.well-known/openid-configuration 2>/dev/null \
       && ok "Tinyauth reaches Pocket ID over pocketid-backchannel" || bad "Tinyauth can't reach Pocket ID over pocketid-backchannel"
@@ -260,5 +300,6 @@ case "$MODE" in
   apply|dry) prepare ;;
   serve) serve || exit 1 ;;
   secret) client_secret ;;
+  whitelist) whitelist ;;
   verify) verify || exit 1 ;;
 esac

@@ -455,3 +455,10 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the step order allowed `--serve` before deploy; re-running `tailscale serve` with an unchanged config didn't re-advertise (observed, not checked in Tailscale's source), and verify had no check of the control-plane state.
 - **Fix applied:** host re-advertised with `serve … off` then `serve …` per Service; script fix tracked in kaywoz/home0ps#499.
 - **Rule going forward:** a host step that serves a new Tailscale Service runs only after its Services deploy has succeeded on `main` (check the run first); a Service served earlier is turned off and on again.
+### 2026-12-03 — mos (Tinyauth admitted nobody)
+
+- **Trigger:** wrong result on the host
+- **What happened:** the first Tinyauth sign-in via Pocket ID ended on "not authorized to login". The infra stack sets `TINYAUTH_AUTH_ACLS_POLICY: deny` and no OAuth whitelist; in Tinyauth v5.2.0 an empty whitelist is "abstain", which the deny policy turns into deny for every user.
+- **Root cause:** the deny policy was chosen for per-app rules without reading every check it applies to (`auth_service.go` `IsEmailWhitelisted`); `--verify` checked env and the back-channel but not that anyone could sign in.
+- **Fix applied:** a whitelist file (host only, PII) mounted as `…WHITELISTFILE`, written by `infra-stack.sh --whitelist`, checked by `--verify`.
+- **Rule going forward:** before setting a default-deny policy, grep the app's source for every check routed through it and list what each needs to allow the first user; verify covers it.
