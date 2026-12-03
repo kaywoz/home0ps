@@ -13,6 +13,10 @@ services:
     pids_limit: 100
     mem_limit: 256m
     cpus: 0.5
+    sysctls:
+      # unprivileged ICMP sockets for Gatus's own group only (hardware ping checks; no NET_RAW needed).
+      # Set explicitly: with the default on the monitoring host, Gatus could not open a ping socket.
+      net.ipv4.ping_group_range: "65534 65534"
     environment:
       GATUS_CONFIG_PATH: /config     # directory: Gatus merges every *.yaml in it
     ports:
