@@ -38,7 +38,9 @@
 #   KOPIA_PORT=51515  KOPIA_NETWORK=proxy-kopia
 #   KOPIA_CERT=$APPDATA/kopia/config/tls.crt   server certificate; --setup pins its SHA256 fingerprint
 #   STOP_PROJECTS="apps media"          compose projects (label com.docker.compose.project) stopped for appdata
-#   STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"   also stopped; empty = none
+#   STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101 kr-ccp-pocketid-0101 kr-ccp-tinyauth-0101"
+#                                       also stopped; empty = none. Pocket ID and Tinyauth keep SQLite databases
+#                                       (sign-in unavailable for the snapshot's minutes; kaywoz, 2026-12-03)
 #   STOP_TIMEOUT=60  START_WAIT_S=180   docker stop -t; how long started containers may take to run again
 #   CLIENT_MEM=1g  CLIENT_CPUS=2        client container limits (G7, G7b: Kopia 2 CPUs)
 #   LOCK_WAIT_MIN=120                   wait this long for an off-site copy or SnapRAID run
@@ -67,7 +69,7 @@ case "${1:-}" in
   --verify) MODE=verify ;;
   --test-append-only) MODE=append ;;
   --restore-test) MODE=restore; RESTORE_DIR="${2:-}" ;;
-  -h|--help) sed -n '2,56p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
 
@@ -83,7 +85,7 @@ APPDATA="$MOS_DOCKER/appdata"; BOOT="${BOOT:-/boot}"
 KOPIA_CONTAINER="${KOPIA_CONTAINER:-kr-ccp-kopia-0101}"; KOPIA_PORT="${KOPIA_PORT:-51515}"
 KOPIA_NETWORK="${KOPIA_NETWORK:-proxy-kopia}"; KOPIA_CERT="${KOPIA_CERT:-$APPDATA/kopia/config/tls.crt}"
 STOP_PROJECTS="${STOP_PROJECTS-apps media}"
-STOP_CONTAINERS="${STOP_CONTAINERS-kr-ccp-timemachine-0101 kr-ccp-rustfs-0101}"
+STOP_CONTAINERS="${STOP_CONTAINERS-kr-ccp-timemachine-0101 kr-ccp-rustfs-0101 kr-ccp-pocketid-0101 kr-ccp-tinyauth-0101}"
 STOP_TIMEOUT="${STOP_TIMEOUT:-60}"; START_WAIT_S="${START_WAIT_S:-180}"
 CLIENT_MEM="${CLIENT_MEM:-1g}"; CLIENT_CPUS="${CLIENT_CPUS:-2}"
 LOCK_WAIT_MIN="${LOCK_WAIT_MIN:-120}"; MAX_AGE_H="${MAX_AGE_H:-26}"; MAX_RESTORE_AGE_D="${MAX_RESTORE_AGE_D:-8}"
