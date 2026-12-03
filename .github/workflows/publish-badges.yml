@@ -4,7 +4,7 @@
 # badges/status.svg. Off until the repo variable BADGES_ENABLED is "true".
 # Secrets: TS_BADGES_OAUTH_CLIENT_ID / TS_BADGES_OAUTH_SECRET (OAuth client, auth_keys write, tag:ci only).
 # Reach: iac/tailscale/policy.hujson grants tag:ci tcp:443 to svc:gatus and nothing else.
-# Heartbeat: HC_BADGES_PING_URL (secret, a healthchecks.io ping URL; hosted, so a missed run alerts even
+# Heartbeat: HC_BADGES_PING_URL (secret, an https://hc-ping.com/ ping URL, form checked; hosted, so a missed run alerts even
 # when the tailnet or the monitoring host is down). Without it the run just doesn't ping.
 name: publish badges
 
@@ -29,7 +29,11 @@ jobs:
       - name: Heartbeat start
         env:
           HC: ${{ secrets.HC_BADGES_PING_URL }}
-        run: '[ -z "$HC" ] || curl -fsS -m 10 --retry 3 -o /dev/null "$HC/start" 2>/dev/null || echo "heartbeat start: no answer"'
+        run: |
+          [ -n "$HC" ] || { echo "no HC_BADGES_PING_URL: no heartbeat"; exit 0; }
+          case "$HC" in https://hc-ping.com/?*) ;; *) echo "::warning::HC_BADGES_PING_URL isn't an https://hc-ping.com/ URL (value not shown): no heartbeat"; exit 0 ;; esac
+          code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC/start" 2>/dev/null) && rc=0 || rc=$?
+          [ "$code" = 200 ] && echo "heartbeat start: ok" || echo "::warning::heartbeat start failed: curl exit $rc, HTTP ${code:-none}"
 
       - uses: actions/checkout@v4
 
@@ -76,6 +80,7 @@ jobs:
           HC: ${{ secrets.HC_BADGES_PING_URL }}
           RESULT: ${{ job.status }}
         run: |
-          [ -n "$HC" ] || exit 0
+          case "$HC" in https://hc-ping.com/?*) ;; *) exit 0 ;; esac   # start step said why
           [ "$RESULT" = success ] && path="" || path="/fail"
-          curl -fsS -m 10 --retry 3 -o /dev/null "$HC$path" 2>/dev/null || echo "heartbeat: no answer"
+          code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC$path" 2>/dev/null) && rc=0 || rc=$?
+          [ "$code" = 200 ] && echo "heartbeat ${path:-success}: ok" || echo "::warning::heartbeat failed: curl exit $rc, HTTP ${code:-none}"
