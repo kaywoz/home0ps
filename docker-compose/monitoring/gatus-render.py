@@ -182,9 +182,12 @@ def plan(root, peers=None):
         else:
             errors.append(f"[hardware] hosts: {h} is not in the policy's hosts list")
     skip_tags = set(hw.get("skip-tags", []))
-    for peer in sorted((peers or {}).get("Peer", {}).values(), key=lambda p: p.get("HostName", "")):
+    st = peers or {}
+    # the monitoring host itself is under "Self", not "Peer"; pinging its own address needs no grant
+    nodes = [(p, targets) for p in st.get("Peer", {}).values()] + ([(st["Self"], {"*"})] if st.get("Self") else [])
+    for peer, tg in sorted(nodes, key=lambda n: n[0].get("HostName", "")):
         v4 = [ip for ip in peer.get("TailscaleIPs") or [] if ":" not in ip]
-        if v4 and pinged(peer, targets, extra, skip_tags):
+        if v4 and pinged(peer, tg, extra, skip_tags):
             name = peer.get("HostName") or v4[0]
             ep(f"peer:{name}", name, "hardware", f"icmp://{v4[0]}",
                {"interval": hw.get("interval", "2m"), "conditions": ["[CONNECTED] == true"]})
