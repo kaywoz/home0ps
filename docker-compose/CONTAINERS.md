@@ -61,3 +61,6 @@ Intel N305, Ubuntu ([`../security/monitoring.md`](../security/monitoring.md)).
 | `kr-ccp-dozzle-0101` | monitoring host | [`monitoring/compose.yaml`](monitoring/compose.yaml) | 2026-11-26 |
 | `kr-ccp-socketproxy-0201` | monitoring host (`0101` on the homenas) | [`monitoring/compose.yaml`](monitoring/compose.yaml) | 2026-11-26 |
 | `kr-ccp-healthchecks-0101` | monitoring host | [`monitoring/compose.yaml`](monitoring/compose.yaml) | 2026-11-26 |
+| `kr-ccp-homelable-0101` | monitoring host (Homelable backend) | [`monitoring/compose.yaml`](monitoring/compose.yaml) | 2026-12-03 |
+| `kr-ccp-homelableui-0101` | monitoring host (Homelable web UI) | [`monitoring/compose.yaml`](monitoring/compose.yaml) | 2026-12-03 |
+| `kr-ccp-homelablemcp-0101` | monitoring host (Homelable MCP server) | [`monitoring/compose.yaml`](monitoring/compose.yaml) | 2026-12-03 |

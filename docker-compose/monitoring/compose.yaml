@@ -193,6 +193,116 @@ services:
       retries: 3
       start_period: 30s
 
+  # ---------------- Homelable (inventory, network map, docs, MCP) ----------------
+  # Writes only to its own database. Scans (ping + nmap) reach what the monitoring VLAN's UniFi rules
+  # and this host's Tailscale grants allow, nothing else. Settings: .env HOMELABLE_* (monitoring-stack.sh).
+  homelable:
+    image: ghcr.io/pouzor/homelable-backend:latest
+    container_name: kr-ccp-homelable-0101
+    restart: always
+    # root inside the container (host uid = remap base): with userns-remap only a remapped root with NET_RAW
+    # can open raw ICMP sockets (ping) and run nmap -sS; uid 65534 gets neither (tested 2026-12-03)
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m
+    pids_limit: 300                  # 50 parallel pings + 10 nmap runs per scan
+    mem_limit: 768m
+    cpus: 1
+    environment:
+      SECRET_KEY: ${HOMELABLE_SECRET_KEY}
+      SQLITE_PATH: /app/data/homelab.db
+      CORS_ORIGINS: '["https://homelable.${TS_TAILNET_DOMAIN}"]'
+      AUTH_MODE: local
+      AUTH_USERNAME: ${HOMELABLE_AUTH_USERNAME}
+      AUTH_PASSWORD_HASH: ${HOMELABLE_AUTH_PASSWORD_HASH}   # bcrypt, single-quoted in .env; never admin/admin
+      MCP_SERVICE_KEY: ${HOMELABLE_MCP_SERVICE_KEY}
+      SCANNER_RANGES: ${HOMELABLE_SCANNER_RANGES:-[]}
+      # LIVEVIEW_KEY and DOCS_VIEW_KEY stay unset: no unauthenticated canvas or documentation views
+      UNIFI_HOST: ${HOMELABLE_UNIFI_HOST:-}
+      UNIFI_API_KEY: ${HOMELABLE_UNIFI_API_KEY:-}            # View Only admin's key; GET only in Homelable
+      UNIFI_SITE: ${HOMELABLE_UNIFI_SITE:-default}
+      UNIFI_VERIFY_TLS: ${HOMELABLE_UNIFI_VERIFY_TLS:-false}
+      GIT_SYNC_REPO_URL: ${HOMELABLE_GIT_SYNC_REPO_URL:-}
+      GIT_SYNC_BRANCH: main
+      GIT_SYNC_SSH_KEY: /app/secrets/git-sync-key             # write deploy key, generated on the host
+      GIT_SYNC_AUTHOR_NAME: Homelable
+      GIT_SYNC_AUTHOR_EMAIL: homelable@localhost
+    networks:
+      - proxy-homelable              # egress: scans, UniFi API, git push to GitHub
+    volumes:
+      - ./homelable/data:/app/data
+      - ./homelable/secrets:/app/secrets:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  homelable-ui:
+    image: ghcr.io/pouzor/homelable-frontend:latest
+    container_name: kr-ccp-homelableui-0101
+    restart: always
+    user: "101:101"                  # the image's nginx user; host uid 100101 with userns-remap
+    read_only: true                  # conf.d read-only: the image keeps its built-in config (backend:8000)
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m,uid=101,gid=101
+      - /var/cache/nginx:size=32m,uid=101,gid=101
+      - /var/run:size=1m,uid=101,gid=101
+    pids_limit: 50
+    mem_limit: 128m
+    cpus: 0.25
+    depends_on:
+      homelable:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8086:80"          # svc:homelable via tailscale serve
+    networks:
+      - proxy-homelable
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  homelable-mcp:
+    image: ghcr.io/pouzor/homelable-mcp:latest
+    container_name: kr-ccp-homelablemcp-0101
+    restart: always
+    user: "65534:65534"              # host uid 165534 with userns-remap
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=16m
+    pids_limit: 50
+    mem_limit: 256m
+    cpus: 0.25
+    depends_on:
+      homelable:
+        condition: service_healthy
+    environment:
+      MCP_API_KEY: ${HOMELABLE_MCP_API_KEY}                 # clients send it as X-API-Key
+      MCP_SERVICE_KEY: ${HOMELABLE_MCP_SERVICE_KEY}
+      BACKEND_URL: http://kr-ccp-homelable-0101:8000
+    ports:
+      - "127.0.0.1:8087:8001"        # svc:homelable-mcp via tailscale serve
+    networks:
+      - proxy-homelable
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 networks:
   proxy-gatus:
     name: proxy-gatus
@@ -226,4 +336,9 @@ networks:
   # Healthchecks: published UI/pings, egress for Slack notifications
   proxy-healthchecks:
     name: proxy-healthchecks
+    driver: bridge
+
+  # Homelable: published UI and MCP; backend egress for scans, UniFi and git sync
+  proxy-homelable:
+    name: proxy-homelable
     driver: bridge
