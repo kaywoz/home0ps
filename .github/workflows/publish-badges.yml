@@ -4,8 +4,9 @@
 # badges/status.svg. Off until the repo variable BADGES_ENABLED is "true".
 # Secrets: TS_BADGES_OAUTH_CLIENT_ID / TS_BADGES_OAUTH_SECRET (OAuth client, auth_keys write, tag:ci only).
 # Reach: iac/tailscale/policy.hujson grants tag:ci tcp:443 to svc:gatus and nothing else.
-# Heartbeat: HC_BADGES_PING_URL (secret, an https://hc-ping.com/ ping URL, form checked; hosted, so a missed run alerts even
-# when the tailnet or the monitoring host is down). Without it the run just doesn't ping.
+# Heartbeat: HC_BADGES_PING_URL (secret): the check's ping URL on the tailnet Healthchecks (svc:healthchecks,
+# granted to tag:ci) or on hc-ping.com; form checked, never printed. Pings run once the runner is on the tailnet;
+# a run that never gets there shows up as a missed ping. Without the secret the run doesn't ping.
 name: publish badges
 
 on:
@@ -26,15 +27,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Heartbeat start
-        env:
-          HC: ${{ secrets.HC_BADGES_PING_URL }}
-        run: |
-          [ -n "$HC" ] || { echo "no HC_BADGES_PING_URL: no heartbeat"; exit 0; }
-          case "$HC" in https://hc-ping.com/?*) ;; *) echo "::warning::HC_BADGES_PING_URL isn't an https://hc-ping.com/ URL (value not shown): no heartbeat"; exit 0 ;; esac
-          code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC/start" 2>/dev/null) && rc=0 || rc=$?
-          [ "$code" = 200 ] && echo "heartbeat start: ok" || echo "::warning::heartbeat start failed: curl exit $rc, HTTP ${code:-none}"
-
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -47,15 +39,28 @@ jobs:
           oauth-secret: ${{ secrets.TS_BADGES_OAUTH_SECRET }}
           tags: tag:ci
 
+      - name: Mask the tailnet name
+        run: |
+          suffix=$(tailscale status --json | python -c 'import sys,json; print((json.load(sys.stdin).get("MagicDNSSuffix") or "").rstrip("."))')
+          if [ -n "$suffix" ]; then echo "::add-mask::$suffix"; fi
+          echo "SUFFIX=$suffix" >> "$GITHUB_ENV"
+
+      - name: Heartbeat start
+        env:
+          HC: ${{ secrets.HC_BADGES_PING_URL }}
+        run: |
+          [ -n "$HC" ] || { echo "no HC_BADGES_PING_URL: no heartbeat"; exit 0; }
+          case "$HC" in https://hc-ping.com/?*|https://healthchecks.*/ping/?*) ;; *) echo "::warning::HC_BADGES_PING_URL isn't a Healthchecks ping URL (value not shown): no heartbeat"; exit 0 ;; esac
+          code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC/start" 2>/dev/null) && rc=0 || rc=$?
+          [ "$code" = 200 ] && echo "heartbeat start: ok" || echo "::warning::heartbeat start failed: curl exit $rc, HTTP ${code:-none}"
+
       - name: Fetch badges from Gatus
         run: |
           set -euo pipefail
-          suffix=$(tailscale status --json | python -c 'import sys,json; print((json.load(sys.stdin).get("MagicDNSSuffix") or "").rstrip("."))')
-          [ -n "$suffix" ] || { echo "no MagicDNS suffix"; exit 1; }
-          echo "::add-mask::$suffix"
+          [ -n "$SUFFIX" ] || { echo "no MagicDNS suffix"; exit 1; }
           python docker-compose/monitoring/gatus-render.py --src . --list tailnet,public > "$RUNNER_TEMP/checks.json"
           python docker-compose/monitoring/gatus-badges.py --list "$RUNNER_TEMP/checks.json" \
-            --base "https://gatus.$suffix" --out "$RUNNER_TEMP/badges"
+            --base "https://gatus.$SUFFIX" --out "$RUNNER_TEMP/badges"
 
       - name: Publish to the badges branch when changed
         run: |
@@ -80,7 +85,7 @@ jobs:
           HC: ${{ secrets.HC_BADGES_PING_URL }}
           RESULT: ${{ job.status }}
         run: |
-          case "$HC" in https://hc-ping.com/?*) ;; *) exit 0 ;; esac   # start step said why
+          case "$HC" in https://hc-ping.com/?*|https://healthchecks.*/ping/?*) ;; *) exit 0 ;; esac   # start step said why
           [ "$RESULT" = success ] && path="" || path="/fail"
           code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC$path" 2>/dev/null) && rc=0 || rc=$?
           [ "$code" = 200 ] && echo "heartbeat ${path:-success}: ok" || echo "::warning::heartbeat failed: curl exit $rc, HTTP ${code:-none}"

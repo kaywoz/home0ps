@@ -507,8 +507,8 @@ These archived entries are fully covered by the section named; no extra rule:
 ### 2026-12-03 — workflows (badge heartbeat failed silently)
 
 - **Trigger:** wrong result, found on the first run of `publish-badges.yml` with its Healthchecks.io secret
-- **What happened:** both pings failed after curl's retries and the run stayed green; the log said only "no answer", so neither the cause nor a wrong secret form showed.
-- **Root cause:** the 2026-11-30 rule (check a secret's form before first use) wasn't applied to the new heartbeat; stderr was hidden without logging anything safe in its place.
-- **Fix applied:** the workflow requires an `https://hc-ping.com/` URL and logs curl's exit code and HTTP status as a warning, never the URL.
-- **Rule going forward:** a hidden error is replaced by a safe one (exit code, HTTP status, form check result) and surfaces as a `::warning::`, never a bare "failed".
+- **What happened:** both pings failed after curl's retries and the run stayed green; the log said only "no answer". The chat had said "healthchecks.io" while kaywoz made the check on the tailnet Healthchecks, which the runner had no grant to and pinged before joining the tailnet.
+- **Root cause:** "public healthchecks job" was read as hosted healthchecks.io without asking, and the 2026-11-30 rule (check a secret's form before first use) wasn't applied; stderr was hidden with nothing safe logged in its place.
+- **Fix applied:** pings run after the tailnet join, `tag:ci` gets a grant to `svc:healthchecks`; the URL's form is checked and a failed ping logs curl's exit code and HTTP status as a warning, never the URL.
+- **Rule going forward:** "Healthchecks" means the tailnet instance unless kaywoz says healthchecks.io; a hidden error is replaced by a safe one (exit code, HTTP status, form check) as a `::warning::`.
 
