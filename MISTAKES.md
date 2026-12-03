@@ -463,3 +463,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the deny policy was chosen for per-app rules without reading every check it applies to (`auth_service.go` `IsEmailWhitelisted`); `--verify` checked env and the back-channel but not that anyone could sign in.
 - **Fix applied:** a whitelist file (host only, PII) mounted as `…WHITELISTFILE`, written by `infra-stack.sh --whitelist`, checked by `--verify`.
 - **Rule going forward:** before setting a default-deny policy, grep the app's source for every check routed through it and list what each needs to allow the first user; verify covers it.
+
+### 2026-12-03 — git (branched from a stale `origin/main`)
+
+- **Trigger:** wrong assumption
+- **What happened:** the first Homelable Services branch was created from `origin/main` without fetching it. The local ref was several merges behind the checkout, so the pushed branch would have reverted the infra-stack split and the Pocket ID / Tinyauth Services. Caught before any PR; the commit was rebased and pushed under a new name, and the stale branch was deleted.
+- **Root cause:** the cloud checkout was a detached HEAD newer than its `origin/main` ref; I trusted the ref without `git fetch`.
+- **Fix applied:** rebased onto a fetched `origin/main`; every later branch was created after `git fetch origin main`.
+- **Rule going forward:** create a PR branch only right after `git fetch origin main` in the same command, and check `git diff origin/main --stat` lists only the intended files before the first push.
