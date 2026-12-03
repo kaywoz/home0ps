@@ -249,6 +249,15 @@ verify() {
     done
     case "$st" in "running healthy"|"running no-healthcheck") ok "$c $st" ;; *) bad "$c $st" ;; esac
   done
+  step "resource limits (compose.yaml sets memory, CPU and pids caps on every service)"
+  local lim
+  for c in kr-ccp-arcane-0101 kr-ccp-cloudflared-0101 kr-ccp-pocketid-0101 kr-ccp-tinyauth-0101; do
+    lim=$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' "$c" 2>/dev/null || echo "0 0 0")
+    case "$lim" in
+      "0 "*|*" 0 "*|*" 0"|*" <nil>") bad "$c limits memory/cpus/pids = $lim: a 0 means the MOS stack runs an older compose.yaml (paste $OUT_DIR/compose.yaml again)" ;;
+      *) ok "$c limits memory/cpus/pids = $lim" ;;
+    esac
+  done
   step "Arcane's port and env"
   local p; p=$(docker port kr-ccp-arcane-0101 3552/tcp 2>/dev/null || true)
   [ "$p" = "127.0.0.1:3552" ] && ok "published on 127.0.0.1:3552 only" || bad "published as '$p'"
