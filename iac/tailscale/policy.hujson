@@ -24,6 +24,7 @@
 		"tag:mgmt":       ["group:privusers"], //mgmt ui still exposed directly on 80/443, not yet behind proxy
 		"tag:observed":   ["group:privusers"], //hosts/collectors shipping logs, pinging healthchecks, pulled by the monitor
 		"tag:cockpit":    ["group:privusers"], //hosts serving their own Cockpit as svc:cockpit-<device> (auto-approved); never lab hosts (§8 zones)
+		"tag:ci":         ["group:privusers"], //ephemeral GitHub Actions runners (publish-badges.yml): svc:gatus on 443 only
 
 		///////////////////////////////////////////////////////////////////
 		//"tag:app-golink":       ["group:privusers"], //golink container access
@@ -231,6 +232,12 @@
 			"dst": ["tag:observed"],
 			"ip":  ["tcp:45876", "tcp:2375"],
 		},
+		{
+			// GitHub Actions (publish-badges.yml, ephemeral tag:ci node) read Gatus's login-free badge routes; nothing else
+			"src": ["tag:ci"],
+			"dst": ["svc:gatus"],
+			"ip":  ["tcp:443"],
+		},
 	],
 
 	"tests": [
@@ -323,6 +330,8 @@
 		},
 		{"src": "tag:observed", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
 		{"src": "tag:hypervisor", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
+		// CI runners reach Gatus on 443 only: no other Service, port or host
+		{"src": "tag:ci", "accept": ["svc:gatus:443"], "deny": ["svc:gatus:80", "svc:beszel:443", "tag:monitoring:443"]},
 	],
 
 	"sshTests": [
