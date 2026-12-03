@@ -2,6 +2,8 @@
 # gatus/config/services.yaml (gatus-sync.sh, every 15 min, from main). Inputs, all from git:
 #   tailnet: every Tailscale Service in iac/tailscale-services/ that tag:monitoring has a tcp:443
 #            grant to in iac/tailscale/policy.hujson -> https://<name>.<MagicDNS suffix>
+#   hardware: on the host only, every tagged tailnet peer (plus [hardware] hosts) that a tag:monitoring
+#            grant with icmp:* covers -> icmp://<its 100.x address>; names stay on the host
 #   public:  records in iac/cloudflare/records_<zone>.tf for the zones below. Proxied A/AAAA/CNAME
 #            -> https://<name>.<zone>; MX -> DNS lookup. Names with a "_" label are skipped.
 # Every service and every other A/AAAA/CNAME record must be checked or listed under [skip] with a
@@ -13,6 +15,11 @@ interval = "2m"
 # MagicDNS answers *.ts.net; the container's resolver may not.
 dns-resolver = "udp://100.100.100.100:53"
 conditions = ["[STATUS] < 500", "[CERTIFICATE_EXPIRATION] > 168h"]
+
+[hardware]
+interval = "2m"
+hosts = ["macmini"]          # untagged peers to ping, by alias in the policy's hosts list
+skip-tags = ["tag:test"]     # tagged peers not to ping
 
 [public]
 zones = ["krypi.net"]
