@@ -503,3 +503,12 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the local Docker had no `userns-remap` and its own sysctl defaults; the difference was named as untested but the checks still shipped without a setting that makes them work either way.
 - **Fix applied:** `net.ipv4.ping_group_range` set on the Gatus service (PR 516).
 - **Rule going forward:** a container feature that depends on a kernel default (sysctls, ping sockets, ports below 1024) is set explicitly in compose when the host differs from the test setup (`userns-remap`, rootless), not left to the default.
+
+### 2026-12-03 — workflows (badge heartbeat failed silently)
+
+- **Trigger:** wrong result, found on the first run of `publish-badges.yml` with its Healthchecks.io secret
+- **What happened:** both pings failed after curl's retries and the run stayed green; the log said only "no answer", so neither the cause nor a wrong secret form showed.
+- **Root cause:** the secret held the tailnet Healthchecks URL: the chat said "healthchecks.io" without saying it meant the hosted service, not the tailnet instance. The 2026-11-30 rule (check a secret's form before first use) wasn't applied, and stderr was hidden with nothing safe logged in its place.
+- **Fix applied:** the workflow requires an `https://hc-ping.com/` URL and logs curl's exit code and HTTP status as a warning, never the URL.
+- **Rule going forward:** say "hosted healthchecks.io" or "tailnet Healthchecks", never just "Healthchecks"; a hidden error is replaced by a safe one (exit code, HTTP status, form check) as a `::warning::`.
+
