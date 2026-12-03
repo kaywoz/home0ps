@@ -140,7 +140,10 @@ WantedBy=timers.target
 EOF
   systemctl daemon-reload && systemctl enable --now "$UNIT.timer" >/dev/null
   ok "timer enabled: next run $(systemctl show -p NextElapseUSecRealtime --value "$UNIT.timer")"
-  sync_now
+  step "first run: $UNIT.service (as the timer runs it, so --verify sees it)"
+  if systemctl start "$UNIT.service"; then ok "first run: success"
+  else bad "first run failed (journalctl -u $UNIT.service)"; fi
+  journalctl -u "$UNIT.service" -n 3 --no-pager -o cat 2>/dev/null | sed 's/^/  /' || true
 }
 
 verify() {
