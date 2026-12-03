@@ -447,3 +447,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** negative checks ("X is not set") were written without first checking that the thing they inspect exists; the sandbox tests covered rendering only, not verify against absent containers.
 - **Fix applied:** env checks run only when the container exists, else one FAIL; `st=$(…) || st=missing` in every stack script (kaywoz/home0ps#496).
 - **Rule going forward:** every negative check in a verify step first asserts its subject exists (container, file, unit); test verify once against a host where the subject is missing.
+
+### 2026-12-03 — mos (Tinyauth admitted nobody)
+
+- **Trigger:** wrong result on the host
+- **What happened:** the first Tinyauth sign-in via Pocket ID ended on "not authorized to login". The infra stack sets `TINYAUTH_AUTH_ACLS_POLICY: deny` and no OAuth whitelist; in Tinyauth v5.2.0 an empty whitelist is "abstain", which the deny policy turns into deny for every user.
+- **Root cause:** the deny policy was chosen for per-app rules without reading every check it applies to (`auth_service.go` `IsEmailWhitelisted`); `--verify` checked env and the back-channel but not that anyone could sign in.
+- **Fix applied:** a whitelist file (host only, PII) mounted as `…WHITELISTFILE`, written by `infra-stack.sh --whitelist`, checked by `--verify`.
+- **Rule going forward:** before setting a default-deny policy, grep the app's source for every check routed through it and list what each needs to allow the first user; verify covers it.

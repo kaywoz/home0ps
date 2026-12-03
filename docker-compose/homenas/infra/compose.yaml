@@ -115,6 +115,7 @@ services:
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_NAME: Pocket ID
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTID: ${TINYAUTH_CLIENT_ID}
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTSECRETFILE: /run/secrets/tinyauth_client_secret
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_WHITELISTFILE: /run/secrets/tinyauth_oauth_whitelist   # emails allowed to sign in; empty = nobody (policy deny)
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_AUTHURL: https://pocket-id.${TAILNET}.ts.net/authorize
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_TOKENURL: http://kr-ccp-pocketid-0101:1411/api/oidc/token
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_USERINFOURL: http://kr-ccp-pocketid-0101:1411/api/oidc/userinfo
@@ -123,6 +124,7 @@ services:
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLAIMS_GROUPS: groups
     secrets:
       - tinyauth_client_secret
+      - tinyauth_oauth_whitelist
     volumes:
       - ${APPDATA}/tinyauth/data:/data         # sessions database; owned 2204
     ports:
@@ -223,6 +225,8 @@ secrets:
     file: ${APPDATA}/pocketid/secrets/encryption_key   # openssl rand -base64 32; 600, owned 2203
   tinyauth_client_secret:
     file: ${APPDATA}/tinyauth/secrets/client_secret    # Pocket ID's client secret, read -s; 600, owned 2204
+  tinyauth_oauth_whitelist:
+    file: ${APPDATA}/tinyauth/secrets/oauth_whitelist  # one email per line (PII: host only, never git); 600, owned 2204
   cf_tunnel_token:
     file: ${APPDATA}/cloudflared/token         # from the Cloudflare dashboard; 600, owned 2201
   beszel_key:
