@@ -202,7 +202,7 @@ verify() {
     # a container just (re)started is "starting" until its first healthcheck passes: wait up to 3 min
     i=0
     while :; do
-      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null || echo missing)
+      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null) || st=missing
       [ "$st" = "running starting" ] && [ "$i" -lt 36 ] || break
       [ "$i" -eq 0 ] && note "$c is starting: waiting up to 3 min for its healthcheck"
       i=$((i + 1)); sleep 5
@@ -222,7 +222,7 @@ verify() {
   step "resource limits (compose.yaml sets memory, CPU and pids caps on every service)"
   local lim
   for c in $CONTAINERS; do
-    lim=$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' "$c" 2>/dev/null || echo "0 0 0")
+    lim=$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' "$c" 2>/dev/null) || lim="0 0 0"
     case "$lim" in
       "0 "*|*" 0 "*|*" 0"|*" <nil>") bad "$c limits memory/cpus/pids = $lim: a 0 means an older compose.yaml (redeploy the Arcane project 'infra')" ;;
       *) ok "$c limits memory/cpus/pids = $lim" ;;
@@ -234,16 +234,21 @@ verify() {
     c=${cp%%:*}; p=$(docker port "$c" "$(echo "$cp" | cut -d: -f2)/tcp" 2>/dev/null || true)
     [ "$p" = "${cp#*:*:}" ] && ok "$c published on $p only" || bad "$c published as '$p'"
   done
-  env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-pocketid-0101 2>/dev/null || true)
-  echo "$env" | grep -E '^ENCRYPTION_KEY=' >/dev/null && bad "Pocket ID: ENCRYPTION_KEY set as env" || ok "Pocket ID: key only as a file"
-  env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-tinyauth-0101 2>/dev/null || true)
-  echo "$env" | grep -E '^TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTSECRET=' >/dev/null && bad "Tinyauth: client secret set as env" || ok "Tinyauth: client secret only as a file"
-  echo "$env" | grep -E '^TINYAUTH_AUTH_USERS(FILE)?=.' >/dev/null && bad "Tinyauth: local users configured" || ok "Tinyauth: no local users (sign-in only via Pocket ID)"
-  echo "$env" | grep -Fx 'TINYAUTH_LABELPROVIDER=none' >/dev/null && ok "Tinyauth: label provider off" || bad "Tinyauth: label provider not 'none'"
-  echo "$env" | grep -Fx 'TINYAUTH_AUTH_SECURECOOKIE=true' >/dev/null && ok "Tinyauth: secure cookies" || bad "Tinyauth: secure cookies off"
-  # Tinyauth's token and userinfo calls go to Pocket ID over pocketid-backchannel (busybox wget in the image)
-  docker exec kr-ccp-tinyauth-0101 wget -qO /dev/null -T 5 http://kr-ccp-pocketid-0101:1411/.well-known/openid-configuration 2>/dev/null \
-    && ok "Tinyauth reaches Pocket ID over pocketid-backchannel" || bad "Tinyauth can't reach Pocket ID over pocketid-backchannel"
+  # env checks only on a container that exists: an empty env would pass the "not set" checks
+  if env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-pocketid-0101 2>/dev/null); then
+    echo "$env" | grep -E '^ENCRYPTION_KEY=' >/dev/null && bad "Pocket ID: ENCRYPTION_KEY set as env" || ok "Pocket ID: key only as a file"
+  else bad "kr-ccp-pocketid-0101 missing: env not checked"
+  fi
+  if env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-tinyauth-0101 2>/dev/null); then
+    echo "$env" | grep -E '^TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTSECRET=' >/dev/null && bad "Tinyauth: client secret set as env" || ok "Tinyauth: client secret only as a file"
+    echo "$env" | grep -E '^TINYAUTH_AUTH_USERS(FILE)?=.' >/dev/null && bad "Tinyauth: local users configured" || ok "Tinyauth: no local users (sign-in only via Pocket ID)"
+    echo "$env" | grep -Fx 'TINYAUTH_LABELPROVIDER=none' >/dev/null && ok "Tinyauth: label provider off" || bad "Tinyauth: label provider not 'none'"
+    echo "$env" | grep -Fx 'TINYAUTH_AUTH_SECURECOOKIE=true' >/dev/null && ok "Tinyauth: secure cookies" || bad "Tinyauth: secure cookies off"
+    # Tinyauth's token and userinfo calls go to Pocket ID over pocketid-backchannel (busybox wget in the image)
+    docker exec kr-ccp-tinyauth-0101 wget -qO /dev/null -T 5 http://kr-ccp-pocketid-0101:1411/.well-known/openid-configuration 2>/dev/null \
+      && ok "Tinyauth reaches Pocket ID over pocketid-backchannel" || bad "Tinyauth can't reach Pocket ID over pocketid-backchannel"
+  else bad "kr-ccp-tinyauth-0101 missing: env and back-channel not checked"
+  fi
   step "Tailscale Services"
   for c in pocket-id tinyauth; do
     tailscale serve status 2>/dev/null | grep "svc:$c" >/dev/null && ok "svc:$c served" || bad "svc:$c not served (bash $0 --serve)"

@@ -439,3 +439,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the handed-over step followed a restart, but `--verify` read container health once (repeat of the 2026-11-30 checklist rule: every verify step that can follow a (re)start polls).
 - **Fix applied:** `--verify` waits up to 3 minutes while a container is `running starting`.
 - **Rule going forward:** checklist rule already covers it; when a step runs a verify after a restart, check that verify's code polls before handing the step over.
+
+### 2026-12-03 — mos (verify passed env checks on missing containers)
+
+- **Trigger:** wrong result on the host
+- **What happened:** `infra-stack.sh --verify` ran before the Arcane project "infra" existed. Its "secret not set as env" and "no local users" checks read an empty env and reported `ok`; missing containers also printed their status on a broken second line (`docker inspect … || echo missing` appends after inspect's empty output).
+- **Root cause:** negative checks ("X is not set") were written without first checking that the thing they inspect exists; the sandbox tests covered rendering only, not verify against absent containers.
+- **Fix applied:** env checks run only when the container exists, else one FAIL; `st=$(…) || st=missing` in every stack script (kaywoz/home0ps#496).
+- **Rule going forward:** every negative check in a verify step first asserts its subject exists (container, file, unit); test verify once against a host where the subject is missing.
