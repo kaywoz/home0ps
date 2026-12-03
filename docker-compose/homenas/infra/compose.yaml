@@ -87,6 +87,102 @@ services:
     networks:
       - cloudflared                    # plain bridge: egress only, no ports
 
+  # Pocket ID: the one OIDC provider for home0ps admin UIs, passkeys only (kaywoz/home0ps#487, kaywoz
+  # 2026-12-03). Tier 0 beside Arcane: whoever controls it signs in to every app that trusts it. UI only via
+  # svc:pocket-id (127.0.0.1:1411). Self-signup stays off (its default); the first admin is created at /setup.
+  # Source: github.com/pocket-id/pocket-id v2.19.3 (docker/Dockerfile-prebuilt, scripts/docker/entrypoint.sh:
+  # a non-root start skips the PUID/PGID setup; backend/internal/common/env_config.go: ENCRYPTION_KEY has
+  # options:"file", so ENCRYPTION_KEY_FILE works).
+  pocketid:
+    image: ghcr.io/pocket-id/pocket-id:latest
+    container_name: kr-ccp-pocketid-0101
+    restart: unless-stopped
+    user: "2203:2203"
+    read_only: true                    # writes only /app/data; to verify at build
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 100
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      APP_URL: https://pocket-id.${TAILNET}.ts.net    # the issuer; INTERNAL_APP_URL unset, so discovery stays tailnet-wide
+      ENCRYPTION_KEY_FILE: /run/secrets/pocketid_encryption_key   # never ENCRYPTION_KEY: Arcane shows container env
+      ANALYTICS_DISABLED: "true"
+      VERSION_CHECK_DISABLED: "true"   # images stay on :latest (§8)
+    secrets:
+      - pocketid_encryption_key
+    volumes:
+      - ${APPDATA}/pocketid/data:/app/data    # SQLite database, uploads; owned 2203
+    ports:
+      - "127.0.0.1:1411:1411"          # svc:pocket-id
+    networks:
+      - proxy-pocketid
+      - pocketid-backchannel
+    healthcheck:
+      test: ["CMD", "/app/pocket-id", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Tinyauth: forward-auth for apps with no or weak login (kaywoz/home0ps#489). Sign-in only via Pocket ID as a
+  # generic OAuth provider (confidential client restricted to the admins group in Pocket ID); no local users,
+  # so the local login is gone (app_bootstrap.go lists "Local" only when users exist). No label provider and
+  # no socket: access rules come from env, deny by default, one app per later PR. UI only via svc:tinyauth.
+  # The browser goes to Pocket ID on its tailnet name; token and userinfo calls go straight to the container
+  # over pocketid-backchannel (Tinyauth checks no ID token, oauth_service.go), so no tailnet hairpin or grant.
+  # Cookie on <tailnet>.ts.net (GetCookieDomain): spans every Service in the tailnet, accepted (kaywoz 2026-12-03).
+  # Source: github.com/tinyauthapp/tinyauth v5.2.0 (.env.example, Dockerfile, internal/), docs guides/pocket-id.
+  tinyauth:
+    image: ghcr.io/tinyauthapp/tinyauth:latest
+    container_name: kr-ccp-tinyauth-0101
+    restart: unless-stopped
+    user: "2204:2204"                  # the image has no USER (runs as root by default); no entrypoint script
+    read_only: true                    # writes only /data; to verify at build
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 50
+    mem_limit: 128m
+    cpus: 0.25
+    environment:
+      TINYAUTH_APPURL: https://tinyauth.${TAILNET}.ts.net
+      TINYAUTH_LABELPROVIDER: none
+      TINYAUTH_ANALYTICS_ENABLED: "false"
+      TINYAUTH_AUTH_SECURECOOKIE: "true"
+      TINYAUTH_AUTH_ACLS_POLICY: deny  # an app not listed here is refused; group checks are per app
+      TINYAUTH_LOG_STREAMS_AUDIT_ENABLED: "true"
+      TINYAUTH_OAUTH_AUTOREDIRECT: pocketid
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_NAME: Pocket ID
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTID: ${TINYAUTH_CLIENT_ID}
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTSECRETFILE: /run/secrets/tinyauth_client_secret
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_AUTHURL: https://pocket-id.${TAILNET}.ts.net/authorize
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_TOKENURL: http://kr-ccp-pocketid-0101:1411/api/oidc/token
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_USERINFOURL: http://kr-ccp-pocketid-0101:1411/api/oidc/userinfo
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_REDIRECTURL: https://tinyauth.${TAILNET}.ts.net/api/oauth/callback/pocketid
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_SCOPES: openid email profile groups
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLAIMS_GROUPS: groups
+    secrets:
+      - tinyauth_client_secret
+    volumes:
+      - ${APPDATA}/tinyauth/data:/data         # sessions database; owned 2204
+    ports:
+      - "127.0.0.1:3003:3000"          # svc:tinyauth; host 3000 is HedgeDoc's
+    networks:
+      - proxy-tinyauth                 # forward-auth callers join this later
+      - pocketid-backchannel
+    healthcheck:
+      test: ["CMD", "tinyauth", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Read-only Docker API for Dozzle (monitoring host) and the Beszel agent. One Docker daemon serves all
   # stacks, so one proxy sees every container. Never host networking: the proxy would listen on every
   # interface. `tailscale serve --tcp=2375 tcp://127.0.0.1:2375` on the host; only tag:monitoring may reach
@@ -160,6 +256,13 @@ networks:
     name: proxy-arcane
   cloudflared:
     name: cloudflared
+  proxy-pocketid:
+    name: proxy-pocketid
+  proxy-tinyauth:
+    name: proxy-tinyauth
+  pocketid-backchannel:                # Tinyauth -> Pocket ID token and userinfo calls only
+    name: pocketid-backchannel
+    internal: true
   socketproxy:
     name: socketproxy
 
@@ -168,6 +271,10 @@ secrets:
     file: ${APPDATA}/arcane/secrets/encryption_key   # openssl rand -hex 32 with a hex: prefix; 600, owned 2202
   arcane_admin_password:
     file: ${APPDATA}/arcane/secrets/admin_password   # the first login; change it in the UI; 600, owned 2202
+  pocketid_encryption_key:
+    file: ${APPDATA}/pocketid/secrets/encryption_key   # openssl rand -base64 32; 600, owned 2203
+  tinyauth_client_secret:
+    file: ${APPDATA}/tinyauth/secrets/client_secret    # Pocket ID's client secret, read -s; 600, owned 2204
   cf_tunnel_token:
     file: ${APPDATA}/cloudflared/token         # from the Cloudflare dashboard; 600, owned 2201
   beszel_key:

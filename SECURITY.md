@@ -37,6 +37,7 @@ Two independent planes:
 | Tailscale SSH | Only privusers (no tagged sources), only the admin account, never `root` (`sudo` on the host), `check` re-auth every 24h; enabled per host with `tailscale set --ssh`; sshd stays as break-glass; `sshTests` in the policy |
 | Access after reaching the tailnet | Every app has its own login; tailnet access alone grants nothing |
 | Attacker-created accounts | Self-registration disabled in every app |
+| One login per admin UI, phishing-resistant | Pocket ID (passkeys only) is the one OIDC provider for admin UIs; apps without a usable login sit behind Tinyauth, which signs in only via Pocket ID. Both tier 0 on the homenas, beside Arcane ([`security/homenas.md`](security/homenas.md)) |
 
 ## Containment (container standard)
 

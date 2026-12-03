@@ -18,3 +18,6 @@ rules:
   CL-0008:
     exclude_services:
       beszelagent: "by design: host netns is the only way to read the host's network counters"
+  CL-0020:
+    exclude_services:
+      tinyauth: "homenas E11: Tinyauth names its secret-file and URL keys without the _FILE/_URL underscore (CLIENTSECRETFILE, TOKENURL); no secret is set as env"
