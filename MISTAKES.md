@@ -479,3 +479,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** labelled the step with a location instead of finding the checkout in the command (repeat of 2026-11-23 "guessed checkout path": the path never came from the host).
 - **Fix applied:** a one-liner that finds the checkout on the host first, then runs the step inside it.
 - **Rule going forward:** a step that runs from a checkout finds it in the same command (`find … -name home0ps` with a `.git` test) or reuses a path that already worked in the session; a location label alone is not a path.
+
+### 2026-12-03 — monitoring (gatus-sync --verify failed right after --setup)
+
+- **Trigger:** wrong result on the host
+- **What happened:** `gatus-sync.sh --setup` ran its first sync as a plain function call; `--verify` checks the systemd service's last run, so it reported `the timer hasn't run yet` although the sync had worked.
+- **Root cause:** the local test faked `tailscale` but not systemd, so `--setup` → `--verify` was never run as a pair.
+- **Fix applied:** `--setup` starts the service for the first run (PR 513).
+- **Rule going forward:** a script whose `--verify` reads state written by another path (a systemd run, a timer) has its setup produce that state through the same path; test setup followed by verify in one run.
