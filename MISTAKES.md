@@ -447,3 +447,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** negative checks ("X is not set") were written without first checking that the thing they inspect exists; the sandbox tests covered rendering only, not verify against absent containers.
 - **Fix applied:** env checks run only when the container exists, else one FAIL; `st=$(…) || st=missing` in every stack script (kaywoz/home0ps#496).
 - **Rule going forward:** every negative check in a verify step first asserts its subject exists (container, file, unit); test verify once against a host where the subject is missing.
+
+### 2026-12-03 — tailscale (Services served before they existed)
+
+- **Trigger:** wrong result on the host
+- **What happened:** `infra-stack.sh --serve` ran before the PR defining `svc:pocket-id` and `svc:tinyauth` merged. After the merge, a second `--serve` printed "approval from an admin is required", the console showed both Services as not served, and `--verify` still printed `ok … served` (it reads the local serve config only). Turning each serve off and on again made the host advertise them, and auto-approval then worked.
+- **Root cause:** the step order allowed `--serve` before deploy; re-running `tailscale serve` with an unchanged config didn't re-advertise (observed, not checked in Tailscale's source), and verify had no check of the control-plane state.
+- **Fix applied:** host re-advertised with `serve … off` then `serve …` per Service; script fix tracked in kaywoz/home0ps#499.
+- **Rule going forward:** a host step that serves a new Tailscale Service runs only after its Services deploy has succeeded on `main` (check the run first); a Service served earlier is turned off and on again.
