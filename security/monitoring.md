@@ -27,6 +27,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 |---|---|
 | `userns-remap` exemptions | Only the socket proxy (must open `docker.sock`) and the Beszel agent (host networking; runs as real UID 65534) |
 | Docker control via monitoring tools | Dozzle actions off; Beszel agent and Dozzle read through the socket proxy (`POST=0`). Remote hosts also only through their own `POST=0` proxies (Dozzle remote-host mode), never Dozzle agents: an agent needs the full socket and allows exec into containers (decided 2026-11-07) |
+| Check list changed through git | `gatus-sync.sh` pulls only data from `main` (public repo, no token, nothing reaches in) and runs the renderer from the host's own checkout; a check list can only add probes. CI starts Gatus on the rendered config before merge, and `skip-invalid-config-update` keeps the running config if an update is invalid |
 | This host controlling others | No write paths outward (no Docker UI or remote Docker agent here); agents are pulled over scoped grants, or push to the hub's Service; inbound pushes reach only those two Services |
 | Memory limits silently ignored | cgroup v2 with the memory controller (Ubuntu default; check: `memory` in `/sys/fs/cgroup/cgroup.controllers`) |
 
@@ -50,6 +51,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 | Risk | Control |
 |---|---|
 | Undetected logins | sshd, PAM, sudo, tailscaled, Beszel request logs in the local, sealed journal (no off-box copy yet, kaywoz/home0ps#180) |
+| Service or public record down | Gatus checks every Tailscale Service the host is granted and every krypi.net web record, generated from git (`gatus/checks.toml`), alerting to Slack; `gatus-sync` pings Healthchecks each run |
 | Silent host failure | Gatus heartbeat to Healthchecks.io (external) every 5 minutes |
 
 ## Accepted risks (this role)

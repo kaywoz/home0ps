@@ -1,0 +1,32 @@
+# Gatus checks generated from git by gatus-render.py; the monitoring host renders them into
+# gatus/config/services.yaml (gatus-sync.sh, every 15 min, from main). Inputs, all from git:
+#   tailnet: every Tailscale Service in iac/tailscale-services/ that tag:monitoring has a tcp:443
+#            grant to in iac/tailscale/policy.hujson -> https://<name>.<MagicDNS suffix>
+#   public:  records in iac/cloudflare/records_<zone>.tf for the zones below. Proxied A/AAAA/CNAME
+#            -> https://<name>.<zone>; MX -> DNS lookup. Names with a "_" label are skipped.
+# Every service and every other A/AAAA/CNAME record must be checked or listed under [skip] with a
+# reason: CI (check-gatus.yml) fails otherwise. A grant wins over a skip entry.
+# Every check alerts to Slack (gatus/config/alerting.yaml, host-local).
+
+[tailnet]
+interval = "2m"
+# MagicDNS answers *.ts.net; the container's resolver may not.
+dns-resolver = "udp://100.100.100.100:53"
+conditions = ["[STATUS] < 500", "[CERTIFICATE_EXPIRATION] > 168h"]
+
+[public]
+zones = ["krypi.net"]
+interval = "5m"
+conditions = ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 168h"]
+nameserver = "1.1.1.1"   # MX checks ask a public resolver: what the internet sees
+
+# Per-check changes, keyed by service (svc:<name>) or record (<name>.<zone>). Keys: url-path, conditions.
+[override."mta-sts.krypi.net"]
+url-path = "/.well-known/mta-sts.txt"   # mail policy file; the host has nothing at /
+
+[skip]
+"svc:arcane" = "no tag:monitoring grant yet; checked once the Tailscale grant lands (kaywoz, 2026-12-03)"
+"svc:homelable-mcp" = "MCP endpoint of Homelable: same container as svc:homelable, needs an API key"
+"39580102.krypi.net" = "SendGrid domain verification, not a web service"
+"em1932.krypi.net" = "SendGrid sender authentication, not a web service"
+"url1230.krypi.net" = "SendGrid link branding, not a web service"
