@@ -12,7 +12,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 | Services reachable from LAN/internet | UIs only as Tailscale Services on 443 (`svc:gatus`, `svc:beszel`, `svc:dozzle`, `svc:healthchecks`, `svc:cockpit-sexy`); all ports on `127.0.0.1`, Beszel agent on `172.31.250.1` (bridge gateway only) |
 | Non-tailnet inbound | Only LAN syslog (UDP/TCP 514), restricted to LAN ranges, not on the Tailscale interface — kaywoz/home0ps#97 (blocked until off-box logging, kaywoz/home0ps#180) |
 | Tailscale feature abuse | `tag:monitoring` and `tag:cockpit` only (no `tag:observed`); no `--accept-routes`; stale nodes removed. Tailscale SSH on: privusers only, admin account only, 24h check, never root (`sshTests`); sshd stays on the LAN address as break-glass |
-| Over-broad tailnet access | Admin grant to the `svc:*` list on 443; explicit outbound grants per flow (Beszel agent pull on 45876, Dozzle reads remote hosts' read-only socket proxies on 2375; Homelable status checks read every Service UI on 443 except `svc:arcane`, `svc:pocket-id` included; Caddy asks `svc:tinyauth` on 443 for forward-auth); observed hosts may push only to `svc:healthchecks` and `svc:beszel` (Beszel agent WebSocket), each with an ACL test. GitHub Actions (`publish-badges.yml`, ephemeral `tag:ci` node) may reach only `svc:gatus` (unauthenticated badge routes) and `svc:healthchecks` (its heartbeat) on 443 One write flow out: its own backup to `svc:kopia` on 443 (append-only by Kopia ACL) |
+| Over-broad tailnet access | Admin grant to the `svc:*` list on 443; explicit outbound grants per flow (Beszel agent pull on 45876, Dozzle reads remote hosts' read-only socket proxies on 2375; Homelable status checks read every Service UI on 443 except `svc:arcane`, `svc:pocket-id` included; Caddy asks `svc:tinyauth` on 443 for forward-auth); observed hosts may push only to `svc:healthchecks` and `svc:beszel` (Beszel agent WebSocket), each with an ACL test. GitHub Actions (`publish-badges.yml`, ephemeral `tag:ci` node) may reach only `svc:gatus` on 443, for Gatus's unauthenticated badge routes One write flow out: its own backup to `svc:kopia` on 443 (append-only by Kopia ACL) |
 
 ## Authentication
 
@@ -53,7 +53,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 | Undetected logins | sshd, PAM, sudo, tailscaled, Beszel request logs in the local, sealed journal (no off-box copy yet, kaywoz/home0ps#180) |
 | Service, public record or tailnet hardware down | Gatus checks every Tailscale Service the host is granted, every krypi.net web record and every tagged peer its ICMP grant covers (peer names stay on the host), generated from git (`gatus/checks.toml`), alerting to Slack; `gatus-sync` pings Healthchecks each run |
 | Silent host failure | Gatus heartbeat to Healthchecks.io (external) every 5 minutes |
-| Badge workflow stops | `publish-badges.yml` pings its own check on the tailnet Healthchecks every hourly run (start, success or fail) |
+| Badge workflow stops | `publish-badges.yml` pings its own Healthchecks.io check every hourly run (start, success or fail) |
 
 ## Accepted risks (this role)
 
