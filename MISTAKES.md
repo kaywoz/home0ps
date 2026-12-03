@@ -495,3 +495,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** built the test fixture from memory of the JSON (a `Peer` map only) instead of from a real status output.
 - **Fix applied:** `Self` joins the ICMP targets (PR 515).
 - **Rule going forward:** fixtures for a tool's JSON are taken from that tool's real output or its source struct (`ipnstate.Status`), not written from memory.
+
+### 2026-12-03 — monitoring (Gatus ICMP blocked in the hardened container)
+
+- **Trigger:** wrong result on the host
+- **What happened:** ICMP checks shipped (PR 513) after a local test that pinged from a non-root, no-capability Gatus container; on the monitoring host every ping failed at socket open (`duration=0s`).
+- **Root cause:** the local Docker had no `userns-remap` and its own sysctl defaults; the difference was named as untested but the checks still shipped without a setting that makes them work either way.
+- **Fix applied:** `net.ipv4.ping_group_range` set on the Gatus service (PR 516).
+- **Rule going forward:** a container feature that depends on a kernel default (sysctls, ping sockets, ports below 1024) is set explicitly in compose when the host differs from the test setup (`userns-remap`, rootless), not left to the default.
