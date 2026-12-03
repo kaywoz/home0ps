@@ -71,6 +71,8 @@
 			"svc:beszel":  ["tag:monitoring"],
 			"svc:dozzle":  ["tag:monitoring"],
 			"svc:healthchecks": ["tag:monitoring"],
+			"svc:homelable":     ["tag:monitoring"],
+			"svc:homelable-mcp": ["tag:monitoring"],
 			// storage host app UIs
 			"svc:archivebox":      ["tag:storage"],
 			"svc:archivewarrior":  ["tag:storage"],
@@ -142,7 +144,7 @@
 			// admins -> admin UIs by service name (not by node/port)
 			"src": ["autogroup:admin"],
 			"dst": ["svc:gatus", "svc:beszel", "svc:dozzle", "svc:healthchecks", "svc:cockpit-sexy", "svc:arcane",
-			        "svc:pocket-id", "svc:tinyauth"],
+			        "svc:pocket-id", "svc:tinyauth", "svc:homelable", "svc:homelable-mcp"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -210,6 +212,16 @@
 			// monitoring host's Caddy asks Tinyauth whether a request is signed in (forward-auth for Dozzle)
 			"src": ["tag:monitoring"],
 			"dst": ["svc:tinyauth"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			// Homelable status checks: the monitoring host reads the Service UIs (kaywoz, 2026-12-03).
+			// Not svc:arcane (full socket) or svc:pocket-id (tier 0); svc:kopia and svc:tinyauth have their own grants.
+			"src": ["tag:monitoring"],
+			"dst": ["svc:gatus", "svc:beszel", "svc:dozzle", "svc:healthchecks", "svc:homelable", "svc:cockpit-sexy",
+			        "svc:archivebox", "svc:archivewarrior", "svc:scrutiny", "svc:rustfs", "svc:s3",
+			        "svc:paperless", "svc:cannoncommander", "svc:immich", "svc:atuin", "svc:hedgedoc", "svc:filestash", "svc:rackpeek",
+			        "svc:jellyfin", "svc:komga"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -300,6 +312,17 @@
 		{"src": "${TS_PRIVUSER}", "accept": ["svc:pocket-id:443", "svc:tinyauth:443"]},
 		{"src": "tag:monitoring", "accept": ["svc:tinyauth:443"], "deny": ["svc:pocket-id:443"]},
 		{"src": "tag:hypervisor", "deny": ["svc:pocket-id:443", "svc:tinyauth:443"]},
+		// Homelable: admins reach UI and MCP; the monitoring host checks the Service UIs (not Arcane or Pocket ID); observed hosts and the lab reach neither
+		{"src": "${TS_PRIVUSER}", "accept": ["svc:homelable:443", "svc:homelable-mcp:443"]},
+		{
+			"src":    "tag:monitoring",
+			"accept": ["svc:gatus:443", "svc:beszel:443", "svc:dozzle:443", "svc:healthchecks:443", "svc:homelable:443", "svc:cockpit-sexy:443",
+			           "svc:archivebox:443", "svc:archivewarrior:443", "svc:scrutiny:443", "svc:rustfs:443", "svc:s3:443",
+			           "svc:paperless:443", "svc:cannoncommander:443", "svc:immich:443", "svc:atuin:443", "svc:hedgedoc:443", "svc:filestash:443", "svc:rackpeek:443",
+			           "svc:jellyfin:443", "svc:komga:443"],
+		},
+		{"src": "tag:observed", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
+		{"src": "tag:hypervisor", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
 	],
 
 	"sshTests": [
