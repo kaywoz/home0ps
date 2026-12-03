@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="572" viewBox="0 0 532 572" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="532" height="572" rx="10" fill="#0d1117" stroke="#30363d"/>
+<text x="16" y="32" fill="#e6edf3" font-size="14" font-weight="600">tailnet <tspan fill="#8b949e" font-weight="400">15/23 up</tspan></text>
+<circle cx="22" cy="56" r="5" fill="#3fb950"/>
+<text x="34" y="60" fill="#c9d1d9" font-size="12">gatus</text>
+<circle cx="22" cy="78" r="5" fill="#3fb950"/>
+<text x="34" y="82" fill="#c9d1d9" font-size="12">beszel</text>
+<circle cx="22" cy="100" r="5" fill="#3fb950"/>
+<text x="34" y="104" fill="#c9d1d9" font-size="12">dozzle</text>
+<circle cx="22" cy="122" r="5" fill="#3fb950"/>
+<text x="34" y="126" fill="#c9d1d9" font-size="12">healthchecks</text>
+<circle cx="22" cy="144" r="5" fill="#f85149"/>
+<text x="34" y="148" fill="#c9d1d9" font-size="12">homelable</text>
+<circle cx="22" cy="166" r="5" fill="#f85149"/>
+<text x="34" y="170" fill="#c9d1d9" font-size="12">archivebox</text>
+<circle cx="22" cy="188" r="5" fill="#f85149"/>
+<text x="34" y="192" fill="#c9d1d9" font-size="12">archivewarrior</text>
+<circle cx="22" cy="210" r="5" fill="#f85149"/>
+<text x="34" y="214" fill="#c9d1d9" font-size="12">scrutiny</text>
+<circle cx="22" cy="232" r="5" fill="#3fb950"/>
+<text x="34" y="236" fill="#c9d1d9" font-size="12">kopia</text>
+<circle cx="22" cy="254" r="5" fill="#3fb950"/>
+<text x="34" y="258" fill="#c9d1d9" font-size="12">rustfs</text>
+<circle cx="22" cy="276" r="5" fill="#3fb950"/>
+<text x="34" y="280" fill="#c9d1d9" font-size="12">s3</text>
+<circle cx="22" cy="298" r="5" fill="#f85149"/>
+<text x="34" y="302" fill="#c9d1d9" font-size="12">paperless</text>
+<circle cx="22" cy="320" r="5" fill="#3fb950"/>
+<text x="34" y="324" fill="#c9d1d9" font-size="12">cannoncommander</text>
+<circle cx="22" cy="342" r="5" fill="#f85149"/>
+<text x="34" y="346" fill="#c9d1d9" font-size="12">immich</text>
+<circle cx="22" cy="364" r="5" fill="#3fb950"/>
+<text x="34" y="368" fill="#c9d1d9" font-size="12">atuin</text>
+<circle cx="22" cy="386" r="5" fill="#3fb950"/>
+<text x="34" y="390" fill="#c9d1d9" font-size="12">hedgedoc</text>
+<circle cx="22" cy="408" r="5" fill="#3fb950"/>
+<text x="34" y="412" fill="#c9d1d9" font-size="12">filestash</text>
+<circle cx="22" cy="430" r="5" fill="#3fb950"/>
+<text x="34" y="434" fill="#c9d1d9" font-size="12">rackpeek</text>
+<circle cx="22" cy="452" r="5" fill="#3fb950"/>
+<text x="34" y="456" fill="#c9d1d9" font-size="12">pocket-id</text>
+<circle cx="22" cy="474" r="5" fill="#3fb950"/>
+<text x="34" y="478" fill="#c9d1d9" font-size="12">tinyauth</text>
+<circle cx="22" cy="496" r="5" fill="#3fb950"/>
+<text x="34" y="500" fill="#c9d1d9" font-size="12">cockpit-sexy</text>
+<circle cx="22" cy="518" r="5" fill="#f85149"/>
+<text x="34" y="522" fill="#c9d1d9" font-size="12">jellyfin</text>
+<circle cx="22" cy="540" r="5" fill="#f85149"/>
+<text x="34" y="544" fill="#c9d1d9" font-size="12">komga</text>
+<text x="266" y="32" fill="#e6edf3" font-size="14" font-weight="600">public <tspan fill="#8b949e" font-weight="400">3/5 up</tspan></text>
+<circle cx="272" cy="56" r="5" fill="#f85149"/>
+<text x="284" y="60" fill="#c9d1d9" font-size="12">blog.krypi.net</text>
+<circle cx="272" cy="78" r="5" fill="#3fb950"/>
+<text x="284" y="82" fill="#c9d1d9" font-size="12">kaywozplayz.krypi.net</text>
+<circle cx="272" cy="100" r="5" fill="#f85149"/>
+<text x="284" y="104" fill="#c9d1d9" font-size="12">www.krypi.net</text>
+<circle cx="272" cy="122" r="5" fill="#3fb950"/>
+<text x="284" y="126" fill="#c9d1d9" font-size="12">mta-sts.krypi.net</text>
+<circle cx="272" cy="144" r="5" fill="#3fb950"/>
+<text x="284" y="148" fill="#c9d1d9" font-size="12">krypi.net MX</text>
+</svg>
