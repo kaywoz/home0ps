@@ -10,6 +10,10 @@ locals {
     dozzle       = "Container log viewer"
     healthchecks = "Job heartbeats (UI + ping endpoint)"
 
+    # Homelable on the monitoring host (tag:monitoring): UI and MCP endpoint
+    homelable       = "Inventory, network map and docs"
+    "homelable-mcp" = "Homelable MCP endpoint (API key)"
+
     # storage host (tag:storage)
     archivebox     = "Web archive"
     archivewarrior = "ArchiveTeam Warrior"
