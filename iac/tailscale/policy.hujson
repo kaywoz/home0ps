@@ -24,6 +24,7 @@
 		"tag:mgmt":       ["group:privusers"], //mgmt ui still exposed directly on 80/443, not yet behind proxy
 		"tag:observed":   ["group:privusers"], //hosts/collectors shipping logs, pinging healthchecks, pulled by the monitor
 		"tag:cockpit":    ["group:privusers"], //hosts serving their own Cockpit as svc:cockpit-<device> (auto-approved); never lab hosts (§8 zones)
+		"tag:ci":         ["group:privusers"], //ephemeral GitHub Actions nodes (publish-badges.yml): read Gatus badges only
 
 		///////////////////////////////////////////////////////////////////
 		//"tag:app-golink":       ["group:privusers"], //golink container access
@@ -189,6 +190,12 @@
 			"ip":  ["tcp:45876"],
 		},
 		{
+			// README badges: the publish-badges workflow reads Gatus's badge routes; nothing else
+			"src": ["tag:ci"],
+			"dst": ["svc:gatus"],
+			"ip":  ["tcp:443"],
+		},
+		{
 			// observed hosts ping job heartbeats (tailnet only; healthchecks isn't published elsewhere)
 			"src": ["tag:observed"],
 			"dst": ["svc:healthchecks"],
@@ -254,6 +261,7 @@
 			"deny": ["tag:monitoring:9090", "tag:monitoring:8443"],
 		},
 		{"src": "tag:monitoring", "accept": ["macmini:45876"], "deny": ["macmini:22"]},
+		{"src": "tag:ci", "accept": ["svc:gatus:443"], "deny": ["svc:beszel:443", "svc:healthchecks:443", "tag:monitoring:22", "macmini:22"]},
 		// admins reach each host's Cockpit by Service name
 		{"src": "${TS_PRIVUSER}", "accept": ["svc:cockpit-sexy:443"]},
 		{
