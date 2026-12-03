@@ -28,25 +28,25 @@ WEB_TYPES = {"A", "AAAA", "CNAME"}
 
 
 def services(root):
-    """Tailscale Service names (without svc:): the registry YAML if present, else the services.tf map."""
+    """{name (without svc:): comment}: the registry YAML if present, else the services.tf map."""
     y = root / SERVICES_YAML
     if y.exists():   # flat map under "services:", one `name: "comment"` per line
-        names, inside = [], False
+        names, inside = {}, False
         for line in y.read_text().splitlines():
             if re.match(r"^services:\s*(#.*)?$", line):
                 inside = True
                 continue
             if inside and re.match(r"^\S", line):
                 break
-            m = re.match(r'^\s+"?([a-z0-9-]+)"?\s*:', line) if inside else None
+            m = re.match(r'^\s+"?([a-z0-9-]+)"?\s*:\s*"?([^"#]*)"?', line) if inside else None
             if m:
-                names.append(m.group(1))
+                names[m.group(1)] = m.group(2).strip()
         return names
     text = (root / SERVICES_TF).read_text()
     m = re.search(r"services\s*=\s*\{(.*?)\n\s*\}", text, re.S)
     if not m:
         sys.exit(f"{SERVICES_TF}: no `services = {{ ... }}` map")
-    return re.findall(r'^\s*"?([a-z0-9-]+)"?\s*=\s*"', m.group(1), re.M)
+    return dict(re.findall(r'^\s*"?([a-z0-9-]+)"?\s*=\s*"([^"]*)"', m.group(1), re.M))
 
 
 def hujson(text):
@@ -141,20 +141,23 @@ def plan(root, peers=None):
     tn, pub = cfg["tailnet"], cfg["public"]
     eps, errors, seen = [], [], set()
 
-    def ep(key, name, group, url, base, extra=None):
+    def ep(key, name, group, url, base, extra=None, desc=""):
         seen.add(key)
         o = over.get(key, {})
-        e = {"name": name, "group": group, "url": url + o.get("url-path", ""),
-             "interval": base["interval"], "conditions": o.get("conditions", base["conditions"])}
+        e = {"name": name, "group": group, "url": url + o.get("url-path", ""), "key": key,
+             "interval": base["interval"], "conditions": o.get("conditions", base["conditions"]),
+             "description": desc}
         e.update(extra or {})
         eps.append(e)
 
     have = granted(root)
-    for s in services(root):
+    svcs = services(root)
+    for s, comment in svcs.items():
         key = f"svc:{s}"
         if s in have:
             ep(key, s, "tailnet", f"https://{s}.{{suffix}}", tn,
-               {"client": {"dns-resolver": tn["dns-resolver"]}} if tn.get("dns-resolver") else None)
+               {"client": {"dns-resolver": tn["dns-resolver"]}} if tn.get("dns-resolver") else None,
+               f"svc:{s}: {comment}" if comment else f"svc:{s}")
         elif key not in skip:
             errors.append(f"{key}: no tag:monitoring tcp:443 grant in {POLICY} and no [skip] entry in {CHECKS}")
 
@@ -166,9 +169,9 @@ def plan(root, peers=None):
                 ep(name + "#mx", f"{name} MX", "public", pub["nameserver"],
                    {"interval": pub["interval"],
                     "conditions": ["[DNS_RCODE] == NOERROR", f"[BODY] == {content.rstrip('.')}."]},
-                   {"dns": {"query-name": name, "query-type": "MX"}})
+                   {"dns": {"query-name": name, "query-type": "MX"}}, f"mail for {name} (MX)")
             elif typ in WEB_TYPES and name not in skip and (proxied or name in over):
-                ep(name, name, "public", f"https://{name}", pub)
+                ep(name, name, "public", f"https://{name}", pub, None, f"public site {name}")
             elif typ in WEB_TYPES and name not in skip:
                 errors.append(f"{name}: unproxied {typ} record: add an [override] (to check it) or a [skip] entry in {CHECKS}")
 
@@ -190,7 +193,22 @@ def plan(root, peers=None):
         if v4 and pinged(peer, tg, extra, skip_tags):
             name = peer.get("HostName") or v4[0]
             ep(f"peer:{name}", name, "hardware", f"icmp://{v4[0]}",
-               {"interval": hw.get("interval", "2m"), "conditions": ["[CONNECTED] == true"]})
+               {"interval": hw.get("interval", "2m"), "conditions": ["[CONNECTED] == true"]},
+               None, f"tailnet device {name} not answering ping")
+
+    # maintenance windows: no alerts while a planned job stops services (e.g. the homenas backup)
+    for w in cfg.get("maintenance", []):
+        for key in w.get("checks", []):
+            if key not in seen:
+                errors.append(f"[[maintenance]] {w.get('name')}: {key} matches no check")
+        win = {k: w[k] for k in ("start", "duration") if k in w}
+        if w.get("every"):
+            win["every"] = w["every"]
+        if set(win) < {"start", "duration"}:
+            errors.append(f"[[maintenance]] {w.get('name')}: start and duration are required")
+        for e in eps:
+            if e["key"] in w.get("checks", []) or e["group"] in w.get("groups", []):
+                e.setdefault("maintenance", []).append(win)
 
     for key in skip:
         if key in seen:
@@ -205,7 +223,7 @@ def q(v):
     return json.dumps(v)   # a JSON string is a valid YAML double-quoted scalar
 
 
-def yaml(eps, suffix):
+def yaml(eps, suffix, timezone, reminder):
     lines = ["# GENERATED by gatus-render.py from home0ps main: don't edit (gatus-sync.sh replaces it)",
              "endpoints:"]
     for e in eps:
@@ -217,7 +235,18 @@ def yaml(eps, suffix):
                 lines += [f"      {sk}: {q(sv)}" for sk, sv in e[k].items()]
         lines.append("    conditions:")
         lines += [f"      - {q(c)}" for c in e["conditions"]]
+        if e.get("maintenance"):
+            lines.append("    maintenance-windows:")
+            for w in e["maintenance"]:
+                lines += [f"      - start: {q(w['start'])}", f"        duration: {w['duration']}",
+                          f"        timezone: {q(timezone)}"]
+                if w.get("every"):
+                    lines.append(f"        every: [{', '.join(w['every'])}]")
         lines += ["    alerts:", "      - type: slack"]
+        if e.get("description"):
+            lines.append(f"        description: {q(e['description'])}")
+        if reminder:
+            lines.append(f"        minimum-reminder-interval: {q(reminder)}")
     return "\n".join(lines) + "\n"
 
 
@@ -226,6 +255,8 @@ def main():
     a.add_argument("--src", required=True, type=pathlib.Path)
     a.add_argument("--suffix", help="tailnet MagicDNS suffix, e.g. example.ts.net")
     a.add_argument("--check", action="store_true")
+    a.add_argument("--timezone", default="UTC",
+                   help="IANA zone for maintenance windows: the monitoring host's own (gatus-sync.sh)")
     a.add_argument("--peers", type=pathlib.Path, help="`tailscale status --json` output: ICMP checks for granted peers")
     args = a.parse_args()
     peers = json.loads(args.peers.read_text()) if args.peers else None
@@ -242,7 +273,10 @@ def main():
         return
     if not args.suffix or not re.fullmatch(r"[a-z0-9.-]+\.ts\.net", args.suffix):
         sys.exit("--suffix: a MagicDNS suffix (*.ts.net) is required to render")
-    sys.stdout.write(yaml(eps, args.suffix))
+    if not re.fullmatch(r"[A-Za-z0-9_+/-]+", args.timezone):
+        sys.exit("--timezone: an IANA zone name, e.g. Area/City")
+    reminder = tomllib.loads((args.src / CHECKS).read_text()).get("alerts", {}).get("reminder", "")
+    sys.stdout.write(yaml(eps, args.suffix, args.timezone, reminder))
 
 
 if __name__ == "__main__":

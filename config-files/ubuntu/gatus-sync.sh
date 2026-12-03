@@ -50,6 +50,7 @@ if [ -r "$CONF" ]; then . "$CONF"; fi
 ON_CALENDAR=${ON_CALENDAR:-"*:0/15"}
 LIVE="${STACK_DIR:-/srv/docker}/gatus/config/services.yaml"
 HOST=$(hostname -s | tr '[:upper:]' '[:lower:]')   # read at run time, never in git
+TZONE=$(timedatectl show -p Timezone --value 2>/dev/null || true); TZONE=${TZONE:-UTC}   # maintenance windows
 TS_DNS=$(tailscale status --json 2>/dev/null \
   | python3 -c 'import sys,json; print((json.load(sys.stdin).get("MagicDNSSuffix") or "").rstrip("."))' 2>/dev/null || true)
 [ -n "$HC_URL" ] || { [ -n "$TS_DNS" ] && HC_URL="https://healthchecks.$TS_DNS"; } || true
@@ -81,7 +82,7 @@ fetch_render() {
   { git_m archive FETCH_HEAD $INPUTS | tar -x -C "$tree"; } || rc=1
   # peers for the hardware ICMP checks: names stay in this temp file (600) and the live config
   [ "$rc" = 1 ] || (umask 077; tailscale status --json > "$tree/peers.json") || rc=1
-  [ "$rc" = 1 ] || python3 "$RENDER" --src "$tree" --suffix "$TS_DNS" --peers "$tree/peers.json" > "$1" || rc=1
+  [ "$rc" = 1 ] || python3 "$RENDER" --src "$tree" --suffix "$TS_DNS" --peers "$tree/peers.json" --timezone "$TZONE" > "$1" || rc=1
   rm -rf "$tree"
   [ "$rc" = 0 ] && [ -s "$1" ] && grep '^endpoints:' "$1" >/dev/null || return 1
   git_m rev-parse --short FETCH_HEAD
