@@ -1,12 +1,12 @@
 # Copy to alerting.yaml (gitignored, chmod 600, owned 165534). Gatus merges every *.yaml in /config.
-# The webhook URL is a secret: anyone holding it can post to the channel.
+# The webhook URL is a secret: anyone holding it can post to the channel. One webhook, one channel:
+# every check alerts there (alerts-home); checks.toml sets each alert's description and reminder.
 alerting:
   slack:
     webhook-url: "https://hooks.slack.com/services/REPLACE/ME/TOKEN"
+    title: "home0ps Gatus"
     default-alert:
       failure-threshold: 3
       success-threshold: 2
       send-on-resolved: true
-# Then add to any endpoint:
-#   alerts:
-#     - type: slack
+# Generated checks (services.yaml) already carry `alerts: - type: slack`.
