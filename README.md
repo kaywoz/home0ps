@@ -1,4 +1,6 @@
-# home0ps
+<p align="center"><img src="files/pix/krypinet-logo-small.PNG" alt="krypi.net logo" width="180"></p>
+
+<h1 align="center">home0ps</h1>
 
 Personal home-lab and home-ops repo: Docker Compose service stacks, infrastructure-as-code (OpenTofu), bootstrap/provisioning scripts, and supporting diagrams for a self-hosted environment.
 
@@ -6,7 +8,7 @@ Personal home-lab and home-ops repo: Docker Compose service stacks, infrastructu
 
 ![home0ps status](https://raw.githubusercontent.com/kaywoz/home0ps/badges/status.svg)
 
-Service health from Gatus, refreshed every 15 min ([per-check badges](https://github.com/kaywoz/home0ps/tree/badges)).
+Service health from Gatus, refreshed hourly ([per-check badges](https://github.com/kaywoz/home0ps/tree/badges)).
 
 > [!IMPORTANT]
 > The content of this repository is provided "as is", with no guarantee that the information is complete or error-free.

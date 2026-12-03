@@ -53,6 +53,7 @@ Rebuild: [`config-files/ubuntu/baseline.sh`](../config-files/ubuntu/baseline.sh)
 | Undetected logins | sshd, PAM, sudo, tailscaled, Beszel request logs in the local, sealed journal (no off-box copy yet, kaywoz/home0ps#180) |
 | Service, public record or tailnet hardware down | Gatus checks every Tailscale Service the host is granted, every krypi.net web record and every tagged peer its ICMP grant covers (peer names stay on the host), generated from git (`gatus/checks.toml`), alerting to Slack; `gatus-sync` pings Healthchecks each run |
 | Silent host failure | Gatus heartbeat to Healthchecks.io (external) every 5 minutes |
+| Badge workflow stops | `publish-badges.yml` pings its own Healthchecks.io check every hourly run (start, success or fail) |
 
 ## Accepted risks (this role)
 
