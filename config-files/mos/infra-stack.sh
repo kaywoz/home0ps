@@ -1,9 +1,10 @@
 #!/bin/bash
-# infra-stack.sh: prepare, serve and verify the homenas infra stack with Arcane
-# (docker-compose/homenas/infra/, kaywoz/home0ps#352, #320).
+# infra-stack.sh: prepare, serve and verify the homenas infra stack with Arcane, Pocket ID and Tinyauth
+# (docker-compose/homenas/infra/, kaywoz/home0ps#352, #320, #487, #489).
 #
-# Arcane is the homenas's Docker UI and git-sync deployer; cloudflared runs next to it. The socket proxy and
-# Beszel agent stay behind the `monitoring` profile (off). The infra stack itself stays a MOS stack, so MOS
+# Arcane is the homenas's Docker UI and git-sync deployer; cloudflared runs next to it. Pocket ID is the OIDC
+# provider for admin UIs (passkeys only); Tinyauth signs in only via Pocket ID. The socket proxy and Beszel
+# agent stay behind the `monitoring` profile (off). The infra stack itself stays a MOS stack, so MOS
 # autostart brings Arcane back after a reboot.
 #
 # Run as root on the homenas. Files live in <appdata>/home0ps on the disk path, like apps-stack.sh:
@@ -11,16 +12,19 @@
 #     -o /var/mergerfs/merger-nvme/disk1/mos-docker/appdata/home0ps/infra-stack.sh
 #
 #   bash $H/infra-stack.sh --dry-run   show what would change
-#   bash $H/infra-stack.sh             Arcane's folders and secrets, the stack's .env and compose.yaml to paste
-#                                      into the existing MOS stack "infra"
-#   bash $H/infra-stack.sh --serve     svc:arcane (after the stack runs and the Tailscale PRs are merged)
+#   bash $H/infra-stack.sh             folders and secrets, the stack's .env and compose.yaml to paste into
+#                                      the existing MOS stack "infra"
+#   bash $H/infra-stack.sh --client-secret   Tinyauth's client secret from Pocket ID (read -s), restarts Tinyauth
+#   bash $H/infra-stack.sh --serve     svc:arcane, svc:pocket-id, svc:tinyauth (after the Tailscale PRs are merged)
 #   bash $H/infra-stack.sh --verify    check everything, change nothing; exit 1 on a failure
 #
-# Re-runnable: existing secrets are kept, never overwritten. Nothing prints a secret.
+# Re-runnable: existing secrets are kept, never overwritten (only --client-secret replaces Tinyauth's, on purpose).
+# Nothing prints a secret.
 # File names (CLAUDE.md §8): what you write is $H/infra-stack.conf (optional, no secrets); what the script
 # generates goes to $H/infra-stack/: mos.env (the MOS stack's environment) and compose.yaml.
 # Optional settings (environment or $H/infra-stack.conf):
 #   TZ=<Area/City>   [read from /etc/localtime, else required]
+#   TINYAUTH_CLIENT_ID=tinyauth   the client ID set in Pocket ID for Tinyauth (not a secret)
 #   MOS_DOCKER=/var/mergerfs/merger-nvme/disk1/mos-docker   Docker's own files: disk path, never /mnt/merger-*
 #   REPO_RAW=https://raw.githubusercontent.com/kaywoz/home0ps/main
 set -euo pipefail
@@ -33,8 +37,9 @@ MODE=apply
 case "${1:-}" in
   --dry-run) MODE=dry ;;
   --serve) MODE=serve ;;
+  --client-secret) MODE=secret ;;
   --verify) MODE=verify ;;
-  -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
@@ -50,7 +55,12 @@ A="$MOS_DOCKER/appdata"
 OUT_DIR="$H/infra-stack"
 REPO_RAW="${REPO_RAW:-https://raw.githubusercontent.com/kaywoz/home0ps/main}"
 ARC_UID=2202
+POC_UID=2203
+TA_UID=2204
 SEC="$A/arcane/secrets"
+POC_SEC="$A/pocketid/secrets"
+TA_SEC="$A/tinyauth/secrets"
+TINYAUTH_CLIENT_ID="${TINYAUTH_CLIENT_ID:-tinyauth}"
 
 FAIL=0
 step() { echo; echo "== $*"; }
@@ -121,6 +131,32 @@ prepare() {
     chown "$ARC_UID:$ARC_UID" "$SEC/admin_password"; ok "written (600, $ARC_UID)"
   fi
 
+  step "Pocket ID and Tinyauth folders"
+  dir "$A/pocketid" "$POC_UID"; dir "$A/pocketid/data" "$POC_UID"; dir "$POC_SEC" "$POC_UID"
+  dir "$A/tinyauth" "$TA_UID"; dir "$A/tinyauth/data" "$TA_UID"; dir "$TA_SEC" "$TA_UID"
+
+  step "Pocket ID encryption key"
+  if [ -f "$POC_SEC/encryption_key" ]; then ok "present (kept: changing it makes Pocket ID's stored keys unreadable)"
+  else
+    note "generate $POC_SEC/encryption_key (32 random bytes, base64)"
+    if [ "$MODE" != dry ]; then
+      (umask 077; printf '%s' "$(openssl rand -base64 32)" > "$POC_SEC/encryption_key")
+      chown "$POC_UID:$POC_UID" "$POC_SEC/encryption_key"
+    fi
+  fi
+
+  step "Tinyauth client secret"
+  if [ -s "$TA_SEC/client_secret" ]; then ok "present (kept; replace with: bash $0 --client-secret)"
+  elif [ -f "$TA_SEC/client_secret" ]; then note "empty placeholder: sign-in fails until bash $0 --client-secret"
+  else
+    # compose refuses to start the stack while a secret file is missing, so an empty one holds the place until
+    # the client exists in Pocket ID; with it, Tinyauth's token exchange fails and nobody can sign in.
+    note "create an empty placeholder $TA_SEC/client_secret (600, $TA_UID)"
+    if [ "$MODE" != dry ]; then
+      (umask 077; : > "$TA_SEC/client_secret"); chown "$TA_UID:$TA_UID" "$TA_SEC/client_secret"
+    fi
+  fi
+
   step "the stack's .env and compose.yaml (to paste into the MOS stack \"infra\")"
   local tn ip zone
   tn=$(tailnet); ip=$(tailscale ip -4 | head -1); zone=$(tz)
@@ -138,55 +174,112 @@ APPDATA=$A
 TAILNET=$tn
 TZ=$zone
 BESZEL_LISTEN=$ip:45876
+TINYAUTH_CLIENT_ID=$TINYAUTH_CLIENT_ID
 EOF
 )
   ( cd "$OUT_DIR" && dc -f compose.yaml --env-file mos.env config --quiet ) \
     && ok "rendered and validated: $OUT_DIR/compose.yaml, $OUT_DIR/mos.env" \
     || bad "docker compose config failed on the rendered files"
   local services; services=$(cd "$OUT_DIR" && dc -f compose.yaml --env-file mos.env config --services | sort | tr '\n' ' ')
-  [ "$services" = "arcane cloudflared " ] && ok "services: $services(monitoring profile off)" || bad "unexpected services: $services"
+  [ "$services" = "arcane cloudflared pocketid tinyauth " ] && ok "services: $services(monitoring profile off)" || bad "unexpected services: $services"
 
   cat <<MSG
 
 Next:
   1. MOS UI -> Docker -> Stacks -> "infra" -> edit: replace the compose with $OUT_DIR/compose.yaml and the
      environment with $OUT_DIR/mos.env. Save, then restart the stack. Autostart stays on.
-  2. Once the Tailscale PRs for svc:arcane are merged: bash $0 --serve
+  2. Once the Tailscale PRs for the Services are merged: bash $0 --serve
   3. In Arcane (https://arcane.$tn.ts.net): sign in with the admin password you just set, change it, add a
      passkey. Add this repo as a Git repository (public, no credential) and one pull-only sync per stack
      (docker-compose/homenas/<stack>/compose.yaml, branch main), with each stack's .env values in its project.
-  4. bash $0 --verify
+  4. Pocket ID (https://pocket-id.$tn.ts.net/setup): create the first admin and register a passkey. Then
+     Administration -> User Groups: group "admins", add yourself. Administration -> OIDC Clients -> Add:
+     name Tinyauth, client ID "$TINYAUTH_CLIENT_ID" (set custom client ID), confidential, PKCE on,
+     callback https://tinyauth.$tn.ts.net/api/oauth/callback/pocketid, allowed user groups: admins only.
+     Save and copy the client secret.
+  5. bash $0 --client-secret     (paste the secret; Tinyauth restarts)
+  6. bash $0 --verify
 MSG
 }
 
+client_secret() {
+  step "Tinyauth client secret (from Pocket ID -> OIDC Clients -> Tinyauth)"
+  [ -d "$TA_SEC" ] || { echo "$TA_SEC missing: run bash $0 first." >&2; exit 1; }
+  local s
+  read -rs -p "  client secret: " s < /dev/tty; echo
+  [ -n "$s" ] || { echo "Empty: nothing written." >&2; exit 1; }
+  case "$s" in *[[:space:]]*) echo "Contains whitespace: not a Pocket ID secret, nothing written." >&2; exit 1 ;; esac
+  (umask 077; printf '%s' "$s" > "$TA_SEC/client_secret"); unset s
+  chown "$TA_UID:$TA_UID" "$TA_SEC/client_secret"; ok "written (600, $TA_UID) for client ID $TINYAUTH_CLIENT_ID"
+  if docker inspect kr-ccp-tinyauth-0101 >/dev/null 2>&1; then
+    docker restart kr-ccp-tinyauth-0101 >/dev/null && ok "kr-ccp-tinyauth-0101 restarted"
+  else note "kr-ccp-tinyauth-0101 not created yet: start the MOS stack \"infra\""
+  fi
+}
+
 serve() {
-  step "svc:arcane -> 127.0.0.1:3552"
-  tailscale serve --service=svc:arcane --https=443 127.0.0.1:3552   # same form as the other Services in this repo
+  # same form as the other Services in this repo; one failing (Service not yet defined) doesn't stop the rest
+  local svc port
+  for svc in arcane:3552 pocket-id:1411 tinyauth:3003; do
+    port=${svc#*:}; svc=${svc%%:*}
+    step "svc:$svc -> 127.0.0.1:$port"
+    tailscale serve --service="svc:$svc" --https=443 "127.0.0.1:$port" || bad "svc:$svc not served (Service or grant not merged yet?)"
+  done
   echo; tailscale serve status
+  [ "$FAIL" -eq 0 ] || return 1
 }
 
 verify() {
   step "secret files"
   check_file "$SEC/encryption_key" "$ARC_UID"
   check_file "$SEC/admin_password" "$ARC_UID"
+  check_file "$POC_SEC/encryption_key" "$POC_UID"
+  check_file "$TA_SEC/client_secret" "$TA_UID"
+  [ -s "$TA_SEC/client_secret" ] && ok "Tinyauth client secret set" || bad "Tinyauth client secret empty (bash $0 --client-secret)"
   step "containers"
-  local c st
-  for c in kr-ccp-arcane-0101 kr-ccp-cloudflared-0101; do
-    st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null || echo missing)
+  local c st i
+  for c in kr-ccp-arcane-0101 kr-ccp-cloudflared-0101 kr-ccp-pocketid-0101 kr-ccp-tinyauth-0101; do
+    # a container just (re)started is "starting" until its first healthcheck passes: wait up to 3 min
+    i=0
+    while :; do
+      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null || echo missing)
+      [ "$st" = "running starting" ] && [ "$i" -lt 36 ] || break
+      [ "$i" -eq 0 ] && note "$c is starting: waiting up to 3 min for its healthcheck"
+      i=$((i + 1)); sleep 5
+    done
     case "$st" in "running healthy"|"running no-healthcheck") ok "$c $st" ;; *) bad "$c $st" ;; esac
   done
   step "Arcane's port and env"
   local p; p=$(docker port kr-ccp-arcane-0101 3552/tcp 2>/dev/null || true)
   [ "$p" = "127.0.0.1:3552" ] && ok "published on 127.0.0.1:3552 only" || bad "published as '$p'"
   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-arcane-0101 2>/dev/null \
-    | grep -qE '^ARCANE_(ENCRYPTION_KEY|DEFAULT_ADMIN_PASSWORD)=' && bad "a secret is set as an env value" || ok "secrets only as files"
-  step "Tailscale Service"
-  tailscale serve status 2>/dev/null | grep -q 'svc:arcane' && ok "svc:arcane served" || bad "svc:arcane not served (bash $0 --serve)"
+    | grep -E '^ARCANE_(ENCRYPTION_KEY|DEFAULT_ADMIN_PASSWORD)=' >/dev/null && bad "a secret is set as an env value" || ok "secrets only as files"
+  step "Pocket ID and Tinyauth: ports, env, sign-in path"
+  local cp env
+  for cp in kr-ccp-pocketid-0101:1411:127.0.0.1:1411 kr-ccp-tinyauth-0101:3000:127.0.0.1:3003; do
+    c=${cp%%:*}; p=$(docker port "$c" "$(echo "$cp" | cut -d: -f2)/tcp" 2>/dev/null || true)
+    [ "$p" = "${cp#*:*:}" ] && ok "$c published on $p only" || bad "$c published as '$p'"
+  done
+  env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-pocketid-0101 2>/dev/null || true)
+  echo "$env" | grep -E '^ENCRYPTION_KEY=' >/dev/null && bad "Pocket ID: ENCRYPTION_KEY set as env" || ok "Pocket ID: key only as a file"
+  env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' kr-ccp-tinyauth-0101 2>/dev/null || true)
+  echo "$env" | grep -E '^TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTSECRET=' >/dev/null && bad "Tinyauth: client secret set as env" || ok "Tinyauth: client secret only as a file"
+  echo "$env" | grep -E '^TINYAUTH_AUTH_USERS(FILE)?=.' >/dev/null && bad "Tinyauth: local users configured" || ok "Tinyauth: no local users (sign-in only via Pocket ID)"
+  echo "$env" | grep -Fx 'TINYAUTH_LABELPROVIDER=none' >/dev/null && ok "Tinyauth: label provider off" || bad "Tinyauth: label provider not 'none'"
+  echo "$env" | grep -Fx 'TINYAUTH_AUTH_SECURECOOKIE=true' >/dev/null && ok "Tinyauth: secure cookies" || bad "Tinyauth: secure cookies off"
+  # Tinyauth's token and userinfo calls go to Pocket ID over pocketid-backchannel (busybox wget in the image)
+  docker exec kr-ccp-tinyauth-0101 wget -qO /dev/null -T 5 http://kr-ccp-pocketid-0101:1411/.well-known/openid-configuration 2>/dev/null \
+    && ok "Tinyauth reaches Pocket ID over pocketid-backchannel" || bad "Tinyauth can't reach Pocket ID over pocketid-backchannel"
+  step "Tailscale Services"
+  for c in arcane pocket-id tinyauth; do
+    tailscale serve status 2>/dev/null | grep "svc:$c" >/dev/null && ok "svc:$c served" || bad "svc:$c not served (bash $0 --serve)"
+  done
   echo; [ "$FAIL" -eq 0 ] && echo "verify: all ok" || { echo "verify: failures above"; return 1; }
 }
 
 case "$MODE" in
   apply|dry) prepare ;;
-  serve) serve ;;
+  serve) serve || exit 1 ;;
+  secret) client_secret ;;
   verify) verify || exit 1 ;;
 esac
