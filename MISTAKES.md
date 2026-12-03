@@ -471,3 +471,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the cloud checkout was a detached HEAD newer than its `origin/main` ref; I trusted the ref without `git fetch`.
 - **Fix applied:** rebased onto a fetched `origin/main`; every later branch was created after `git fetch origin main`.
 - **Rule going forward:** create a PR branch only right after `git fetch origin main` in the same command, and check `git diff origin/main --stat` lists only the intended files before the first push.
+
+### 2026-12-03 — chat (host step without the checkout path)
+
+- **Trigger:** command failed on the host
+- **What happened:** the `gatus-sync.sh --setup` step was labelled "home0ps checkout" but started with `git switch main` and no `cd`; run from the home folder it failed with `not a git repository`.
+- **Root cause:** labelled the step with a location instead of finding the checkout in the command (repeat of 2026-11-23 "guessed checkout path": the path never came from the host).
+- **Fix applied:** a one-liner that finds the checkout on the host first, then runs the step inside it.
+- **Rule going forward:** a step that runs from a checkout finds it in the same command (`find … -name home0ps` with a `.git` test) or reuses a path that already worked in the session; a location label alone is not a path.
