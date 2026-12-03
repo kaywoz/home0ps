@@ -11,9 +11,16 @@ ui:
   header: home0ps
   dashboard-heading: home0ps
   dashboard-subheading: Tailscale Services, public sites and tailnet hardware, generated from git
-  logo: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo.PNG
+  logo: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+  favicon:   # browsers pick the sized entries first
+    default: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+    size16x16: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+    size32x32: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
   link: https://github.com/kaywoz/home0ps
   default-sort-by: group
+  # Gatus fits the logo into a 48 px square; a larger square shows the emblem's text
+  custom-css: |
+    header .w-12.h-12 { width: 4.5rem; height: 4.5rem; }
   buttons:
     - name: Beszel
       link: https://beszel.${TS_TAILNET_DOMAIN}
