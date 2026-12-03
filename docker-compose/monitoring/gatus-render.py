@@ -3,13 +3,17 @@
 
   gatus-render.py --src REPO --check                 CI: inputs parse, every service and record is
                                                      checked or skipped; exit 1 otherwise
-  gatus-render.py --src REPO --suffix TAILNET.ts.net print services.yaml for Gatus to stdout
+  gatus-render.py --src REPO --suffix TAILNET.ts.net [--peers STATUS.json]
+                                                     print services.yaml for Gatus to stdout; with
+                                                     --peers, also ICMP checks for every tailnet peer
+                                                     an ICMP grant from tag:monitoring covers
 
 REPO is a home0ps tree (checkout or extracted archive). The tailnet suffix is never in git: the
 monitoring host passes its MagicDNS suffix at run time (gatus-sync.sh, CLAUDE.md §8).
 Stdlib only (Python 3.11+, tomllib).
 """
 import argparse
+import ipaddress
 import json
 import pathlib
 import re
@@ -83,6 +87,36 @@ def granted(root):
     return ok
 
 
+def icmp_targets(root):
+    """dst entries of tag:monitoring grants that allow ICMP (tags, hosts aliases, IPs/CIDRs, "*")."""
+    pol = hujson((root / POLICY).read_text())
+    hosts, out = pol.get("hosts", {}), set()
+    for g in pol.get("grants", []):
+        if "tag:monitoring" in g.get("src", []) and any(p in ("*", "icmp:*") for p in g.get("ip", [])):
+            out |= {hosts.get(d, d) for d in g.get("dst", []) if not d.startswith("svc:")}
+    return out
+
+
+def pinged(peer, targets, extra, skip_tags):
+    """A tailnet peer is pinged when an ICMP grant covers it and it is infrastructure: a tagged peer
+    (user devices such as phones are untagged and sleep), or an address listed under [hardware] hosts."""
+    tags, ips = set(peer.get("Tags") or []), set(peer.get("TailscaleIPs") or [])
+    if tags & skip_tags:
+        return False
+    if not (tags or ips & extra):
+        return False
+    if "*" in targets or tags & targets or ips & targets:
+        return True
+    for ip in ips:
+        for t in targets:
+            try:
+                if ipaddress.ip_address(ip) in ipaddress.ip_network(t, strict=False):
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
 def records(root, zone):
     """(name, type, proxied, content) per cloudflare_dns_record in records_<zone>.tf."""
     path = root / f"iac/cloudflare/records_{zone}.tf"
@@ -99,8 +133,9 @@ def records(root, zone):
     return out
 
 
-def plan(root):
-    """(endpoints, errors). Endpoints carry a {suffix} placeholder for tailnet URLs."""
+def plan(root, peers=None):
+    """(endpoints, errors). Endpoints carry a {suffix} placeholder for tailnet URLs.
+    peers: `tailscale status --json` of the monitoring host (only on the host; names never in git)."""
     cfg = tomllib.loads((root / CHECKS).read_text())
     skip, over = cfg.get("skip", {}), cfg.get("override", {})
     tn, pub = cfg["tailnet"], cfg["public"]
@@ -137,6 +172,23 @@ def plan(root):
             elif typ in WEB_TYPES and name not in skip:
                 errors.append(f"{name}: unproxied {typ} record: add an [override] (to check it) or a [skip] entry in {CHECKS}")
 
+    hw = cfg.get("hardware", {})
+    targets = icmp_targets(root)
+    aliases = hujson((root / POLICY).read_text()).get("hosts", {})
+    extra = set()
+    for h in hw.get("hosts", []):
+        if h in aliases:
+            extra.add(aliases[h])
+        else:
+            errors.append(f"[hardware] hosts: {h} is not in the policy's hosts list")
+    skip_tags = set(hw.get("skip-tags", []))
+    for peer in sorted((peers or {}).get("Peer", {}).values(), key=lambda p: p.get("HostName", "")):
+        v4 = [ip for ip in peer.get("TailscaleIPs") or [] if ":" not in ip]
+        if v4 and pinged(peer, targets, extra, skip_tags):
+            name = peer.get("HostName") or v4[0]
+            ep(f"peer:{name}", name, "hardware", f"icmp://{v4[0]}",
+               {"interval": hw.get("interval", "2m"), "conditions": ["[CONNECTED] == true"]})
+
     for key in skip:
         if key in seen:
             print(f"note: {key} is checked; its [skip] entry can go", file=sys.stderr)
@@ -171,15 +223,17 @@ def main():
     a.add_argument("--src", required=True, type=pathlib.Path)
     a.add_argument("--suffix", help="tailnet MagicDNS suffix, e.g. example.ts.net")
     a.add_argument("--check", action="store_true")
+    a.add_argument("--peers", type=pathlib.Path, help="`tailscale status --json` output: ICMP checks for granted peers")
     args = a.parse_args()
-    eps, errors = plan(args.src)
+    peers = json.loads(args.peers.read_text()) if args.peers else None
+    eps, errors = plan(args.src, peers)
     for e in errors:
         print(f"error: {e}", file=sys.stderr)
     if errors:
         sys.exit(1)
     if args.check:
-        tn = sum(e["group"] == "tailnet" for e in eps)
-        print(f"ok: {tn} tailnet and {len(eps) - tn} public checks")
+        n = {g: sum(e["group"] == g for e in eps) for g in ("tailnet", "public", "hardware")}
+        print(f"ok: {n['tailnet']} tailnet, {n['public']} public, {n['hardware']} hardware checks")
         for e in eps:
             print(f"  {e['group']:8} {e['name']}")
         return

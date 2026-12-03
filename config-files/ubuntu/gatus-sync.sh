@@ -1,7 +1,8 @@
 #!/bin/bash
 # gatus-sync.sh: keep the monitoring host's Gatus checks in step with home0ps main. Every run fetches main
 # (public repo, read-only, no token), renders gatus/config/services.yaml with gatus-render.py from the
-# service registry, the Tailscale grants and the Cloudflare records (docker-compose/monitoring/gatus/checks.toml),
+# service registry, the Tailscale grants, the Cloudflare records and this host's tailnet peers (ICMP for
+# hardware; docker-compose/monitoring/gatus/checks.toml),
 # and replaces the live file only when it changed; Gatus reloads changed config on its own.
 # Pull-only: nothing reaches into this host, and only data comes from main; the renderer runs from this
 # checkout, so new code arrives only when the checkout is updated by hand (--verify says when).
@@ -28,7 +29,7 @@ case "${1:-}" in
   --setup) MODE=setup ;;
   --dry-run) MODE=dry ;;
   --verify) MODE=verify ;;
-  -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac
@@ -78,7 +79,9 @@ fetch_render() {
   local tree rc=0; tree=$(mktemp -d)
   # shellcheck disable=SC2086
   { git_m archive FETCH_HEAD $INPUTS | tar -x -C "$tree"; } || rc=1
-  [ "$rc" = 1 ] || python3 "$RENDER" --src "$tree" --suffix "$TS_DNS" > "$1" || rc=1
+  # peers for the hardware ICMP checks: names stay in this temp file (600) and the live config
+  [ "$rc" = 1 ] || (umask 077; tailscale status --json > "$tree/peers.json") || rc=1
+  [ "$rc" = 1 ] || python3 "$RENDER" --src "$tree" --suffix "$TS_DNS" --peers "$tree/peers.json" > "$1" || rc=1
   rm -rf "$tree"
   [ "$rc" = 0 ] && [ -s "$1" ] && grep '^endpoints:' "$1" >/dev/null || return 1
   git_m rev-parse --short FETCH_HEAD
@@ -137,7 +140,10 @@ WantedBy=timers.target
 EOF
   systemctl daemon-reload && systemctl enable --now "$UNIT.timer" >/dev/null
   ok "timer enabled: next run $(systemctl show -p NextElapseUSecRealtime --value "$UNIT.timer")"
-  sync_now
+  step "first run: $UNIT.service (as the timer runs it, so --verify sees it)"
+  if systemctl start "$UNIT.service"; then ok "first run: success"
+  else bad "first run failed (journalctl -u $UNIT.service)"; fi
+  journalctl -u "$UNIT.service" -n 3 --no-pager -o cat 2>/dev/null | sed 's/^/  /' || true
 }
 
 verify() {
