@@ -216,12 +216,12 @@
 		},
 		{
 			// Homelable status checks: the monitoring host reads the Service UIs (kaywoz, 2026-12-03).
-			// Not svc:arcane (full socket) or svc:pocket-id (tier 0); svc:kopia and svc:tinyauth have their own grants.
+			// Not svc:arcane (full socket); svc:kopia and svc:tinyauth have their own grants.
 			"src": ["tag:monitoring"],
 			"dst": ["svc:gatus", "svc:beszel", "svc:dozzle", "svc:healthchecks", "svc:homelable", "svc:cockpit-sexy",
 			        "svc:archivebox", "svc:archivewarrior", "svc:scrutiny", "svc:rustfs", "svc:s3",
 			        "svc:paperless", "svc:cannoncommander", "svc:immich", "svc:atuin", "svc:hedgedoc", "svc:filestash", "svc:rackpeek",
-			        "svc:jellyfin", "svc:komga"],
+			        "svc:jellyfin", "svc:komga", "svc:pocket-id"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -308,18 +308,18 @@
 		// the Arcane UI is for admins: not for the monitoring host or the lab
 		{"src": "tag:monitoring", "deny": ["svc:arcane:443", "tag:storage:2376"]},
 		{"src": "tag:hypervisor", "deny": ["svc:arcane:443", "tag:storage:2376"]},
-		// Pocket ID and Tinyauth: admins reach both; the monitoring host only Tinyauth (forward-auth); the lab neither
+		// Pocket ID and Tinyauth: admins and the monitoring host (forward-auth, status checks) reach both; the lab neither
 		{"src": "${TS_PRIVUSER}", "accept": ["svc:pocket-id:443", "svc:tinyauth:443"]},
-		{"src": "tag:monitoring", "accept": ["svc:tinyauth:443"], "deny": ["svc:pocket-id:443"]},
+		{"src": "tag:monitoring", "accept": ["svc:tinyauth:443", "svc:pocket-id:443"]},
 		{"src": "tag:hypervisor", "deny": ["svc:pocket-id:443", "svc:tinyauth:443"]},
-		// Homelable: admins reach UI and MCP; the monitoring host checks the Service UIs (not Arcane or Pocket ID); observed hosts and the lab reach neither
+		// Homelable: admins reach UI and MCP; the monitoring host checks the Service UIs (not Arcane); observed hosts and the lab reach neither
 		{"src": "${TS_PRIVUSER}", "accept": ["svc:homelable:443", "svc:homelable-mcp:443"]},
 		{
 			"src":    "tag:monitoring",
 			"accept": ["svc:gatus:443", "svc:beszel:443", "svc:dozzle:443", "svc:healthchecks:443", "svc:homelable:443", "svc:cockpit-sexy:443",
 			           "svc:archivebox:443", "svc:archivewarrior:443", "svc:scrutiny:443", "svc:rustfs:443", "svc:s3:443",
 			           "svc:paperless:443", "svc:cannoncommander:443", "svc:immich:443", "svc:atuin:443", "svc:hedgedoc:443", "svc:filestash:443", "svc:rackpeek:443",
-			           "svc:jellyfin:443", "svc:komga:443"],
+			           "svc:jellyfin:443", "svc:komga:443", "svc:pocket-id:443"],
 		},
 		{"src": "tag:observed", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
 		{"src": "tag:hypervisor", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
