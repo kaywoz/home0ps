@@ -207,7 +207,9 @@ change explicitly if one no longer fits.
 
 - **Host roles** (real device names never in git, §4): monitoring host
   (Intel N305, Ubuntu; observation-only: reads everything, changes nothing
-  elsewhere), apps (the homenas apps stack, trusted well-known apps only;
+  elsewhere; kaywoz, 2026-12-03: no config is written to running workloads
+  elsewhere, while an app writing to its own data is in scope, e.g.
+  Homelable's MCP writing nodes and docs to Homelable's database), apps (the homenas apps stack, trusted well-known apps only;
   no separate apps host or VM, kaywoz, 2026-11-26), homenas
   (MOS NAS: storage, pulls backups, and the home Docker stacks once
   kaywoz/home0ps#321 is built; kaywoz, 2026-11-17). Risky or `privileged`
