@@ -240,7 +240,7 @@ verify() {
   step "containers"
   local c st
   for c in $CONTAINERS; do
-    st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null || echo missing)
+    st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null) || st=missing
     case "$st" in "running healthy"|"running no-healthcheck") ok "$c $st" ;; *) bad "$c $st" ;; esac
   done
 

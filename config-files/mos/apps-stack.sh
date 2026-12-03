@@ -313,7 +313,7 @@ verify() {
     # a container Arcane just (re)created is "starting" until its first healthcheck passes: wait up to 3 min
     local i=0
     while :; do
-      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null || echo missing)
+      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null) || st=missing
       [ "$st" = "running starting" ] && [ "$i" -lt 36 ] || break
       i=$((i + 1)); sleep 5
     done

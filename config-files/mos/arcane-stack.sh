@@ -174,7 +174,7 @@ verify() {
   local st i=0
   # a container just (re)started is "starting" until its first healthcheck passes: wait up to 3 min
   while :; do
-    st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$C" 2>/dev/null || echo missing)
+    st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$C" 2>/dev/null) || st=missing
     [ "$st" = "running starting" ] && [ "$i" -lt 36 ] || break
     [ "$i" -eq 0 ] && note "$C is starting: waiting up to 3 min for its healthcheck"
     i=$((i + 1)); sleep 5
@@ -188,7 +188,7 @@ verify() {
     *) ok "$C runs in the compose project '$proj' (MOS stack)" ;;
   esac
   step "resource limits"
-  local lim; lim=$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' "$C" 2>/dev/null || echo "0 0 0")
+  local lim; lim=$(docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}}' "$C" 2>/dev/null) || lim="0 0 0"
   case "$lim" in
     "0 "*|*" 0 "*|*" 0"|*" <nil>") bad "$C limits memory/cpus/pids = $lim: a 0 means the MOS stack runs an older compose.yaml (paste $OUT_DIR/compose.yaml again)" ;;
     *) ok "$C limits memory/cpus/pids = $lim" ;;
