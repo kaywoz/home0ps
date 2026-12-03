@@ -237,11 +237,13 @@ change explicitly if one no longer fits.
   manage, UI only via their Tailscale Service with own auth (prefer
   OIDC + MFA), one grant per flow, logged, own security-summary entry.
 - **Arcane on the homenas** (kaywoz, 2026-11-19, kaywoz/home0ps#352):
-  the homenas's Docker UI and git-sync deployer, in the infra stack, with
+  the homenas's Docker UI and git-sync deployer, alone in the MOS stack
+  `arcane` (kaywoz, 2026-12-03; it can't git-deploy a stack it runs in), with
   the **full local socket** (≈ root on the box, accepted). It manages
   **only the homenas**: no Arcane agents on other hosts. Git sync is
   pull-only from `main`, no webhook. The MOS UI stays the hardware portal
-  and runs the infra stack itself. Tier 0: UI only via its Tailscale
+  and runs the `arcane` stack itself; Arcane deploys every other homenas
+  stack, infra included. Tier 0: UI only via its Tailscale
   Service, own auth (prefer OIDC + MFA), logged, own security-summary
   entry.
 - **Names:** [`NAMING.md`](NAMING.md) — physical hardware gets a `-y`

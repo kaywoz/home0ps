@@ -15,7 +15,7 @@ Names stay unique across hosts. Retired hosts' names are in [`archive/docker-com
 
 | Container | Host role | Defined in | Since |
 |---|---|---|---|
-| `kr-ccp-arcane-0101` | homenas (MOS), infra stack | [`homenas/infra/compose.yaml`](homenas/infra/compose.yaml) | |
+| `kr-ccp-arcane-0101` | homenas (MOS), arcane stack | [`homenas/arcane/compose.yaml`](homenas/arcane/compose.yaml) | |
 | `kr-ccp-cloudflared-0101` | homenas (MOS), infra stack | [`homenas/infra/compose.yaml`](homenas/infra/compose.yaml) | |
 | `kr-ccp-pocketid-0101` | homenas (MOS), infra stack | [`homenas/infra/compose.yaml`](homenas/infra/compose.yaml) | 2026-12-03 |
 | `kr-ccp-tinyauth-0101` | homenas (MOS), infra stack | [`homenas/infra/compose.yaml`](homenas/infra/compose.yaml) | 2026-12-03 |

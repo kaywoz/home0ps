@@ -7,7 +7,7 @@
 #KOPIA_NETWORK=proxy-kopia
 #KOPIA_CERT=                 # default: <appdata>/kopia/config/tls.crt
 #STOP_PROJECTS="apps media"  # compose projects stopped for the appdata snapshot; empty = none
-#STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101"   # empty = none
+#STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101 kr-ccp-pocketid-0101 kr-ccp-tinyauth-0101"   # empty = none
 #STOP_TIMEOUT=60
 #START_WAIT_S=180
 #CLIENT_MEM=1g

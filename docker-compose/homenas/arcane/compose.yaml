@@ -1,0 +1,65 @@
+# Arcane stack on the homenas (MOS). Design: docker-compose/homenas/README.md.
+#
+# Arcane alone: the homenas's Docker UI and git-sync deployer for the infra, media, apps and storage stacks. A MOS stack
+# (MOS autostart) so Arcane comes back after a reboot and can then bring up the rest; Arcane can't redeploy a project
+# it runs in (ErrSelfRedeployBlocked), so it isn't one of its own git syncs (kaywoz, 2026-12-03). Its own image updates:
+# Arcane's Settings -> Updates.
+# Baseline (kaywoz, 2026-11-17): Docker as MOS ships it (no userns-remap), each stack owns its networks, the UI is
+# served by the host's own tailscaled to a 127.0.0.1 port. Appdata and secret files are owned by Arcane's PUID.
+services:
+  # Arcane: the homenas's Docker UI and git-sync deployer (kaywoz/home0ps#352, kaywoz 2026-11-19). It manages
+  # only this host's Docker, so it gets the full socket (CLAUDE.md §8 exception, README E9): ≈ root here,
+  # like any compose deployer. Git sync pulls docker-compose/homenas/<stack>/compose.yaml from main, pull
+  # only, set up in its UI. UI only via svc:arcane (127.0.0.1:3552); own login with passkeys, OIDC later.
+  # Docs: getarcane.app/docs (installation, environment variables, projects, git sync); file-based secrets
+  # per backend/internal/config/config.go (`options:"file"` fields).
+  arcane:
+    image: ghcr.io/getarcaneapp/manager:latest
+    container_name: kr-ccp-arcane-0101
+    restart: unless-stopped
+    # No `user:`: the image starts as root to set up, then drops to PUID:PGID (docs). Not read_only and no
+    # cap_drop until the build shows what that setup needs (README "Unverified").
+    security_opt:
+      - no-new-privileges:true
+    cgroup: host                       # upstream's compose: container self-detection
+    stop_grace_period: 15s
+    pids_limit: 500
+    mem_limit: 512m
+    cpus: 1
+    environment:
+      ARCANE_APP_URL: https://arcane.${TAILNET}.ts.net
+      PUID: "2202"
+      PGID: "2202"
+      TZ: ${TZ}
+      ARCANE_ENCRYPTION_KEY_FILE: /run/secrets/arcane_encryption_key   # never ARCANE_ENCRYPTION_KEY: env is readable via the API
+      ARCANE_DEFAULT_ADMIN_PASSWORD_FILE: /run/secrets/arcane_admin_password
+      ARCANE_PROJECTS_DIRECTORY: ${APPDATA}/arcane/projects   # same path inside and outside (docs)
+      ARCANE_ANALYTICS_ENABLED: "false"
+      ARCANE_UPDATE_CHECK_ENABLED: "false"     # images stay on :latest (§8); Arcane's own update notices off
+    secrets:
+      - arcane_encryption_key
+      - arcane_admin_password
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock     # full socket: E9
+      - ${APPDATA}/arcane/data:/app/data              # database, git work dir; owned 2202
+      - ${APPDATA}/arcane/projects:${APPDATA}/arcane/projects   # git-synced stacks; Docker's own files: disk path
+    ports:
+      - "127.0.0.1:3552:3552"          # svc:arcane
+    networks:
+      - proxy-arcane                   # egress: git pulls from GitHub, image pulls, Trivy database
+    healthcheck:
+      test: ["CMD", "./arcane", "health", "--timeout", "2s"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  proxy-arcane:
+    name: proxy-arcane
+
+secrets:
+  arcane_encryption_key:
+    file: ${APPDATA}/arcane/secrets/encryption_key   # openssl rand -hex 32 with a hex: prefix; 600, owned 2202
+  arcane_admin_password:
+    file: ${APPDATA}/arcane/secrets/admin_password   # the first login; change it in the UI; 600, owned 2202
