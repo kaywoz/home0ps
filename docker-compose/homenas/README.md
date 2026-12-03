@@ -301,7 +301,7 @@ Not in these files; each closed before the stacks hold real data:
 
 - **Arcane** (#352 tests): whether its setup needs capabilities beyond the defaults (then `cap_drop` with the needed ones added back); default sync interval; whether a pull sync removes containers of a deleted service; how the MOS UI shows stacks Arcane deployed. (The reboot question is answered: they come back with `unless-stopped`, see Restarts.)
 
-- **Pocket ID, Tinyauth** (#489): `read_only` and the non-root uids (no sandbox run: image blobs blocked in the build session); Pocket ID's token endpoint answering on the container name; the `groups` claim reaching Tinyauth's group check; `svc:tinyauth` behind Caddy forward-auth (later PRs).
+- **Pocket ID, Tinyauth** (#489): `read_only`, uids 2203/2204, limits and the back-channel reach verified on the host (`infra-stack.sh --verify`, 2026-12-03). Open: a token exchange over the back-channel (first sign-in); the `groups` claim reaching Tinyauth's group check; `svc:tinyauth` behind Caddy forward-auth (later PRs).
 - `read_only` for cloudflared, paperless-ngx, CannonCommander, Kopia, RustFS, HedgeDoc, Filestash and the Immich containers. **Where it fails, drop it** and note it in the stack's table.
 - Non-root: Immich Postgres with an arbitrary uid, Kopia.
 - Image uids and ports: Filestash's uid, RackPeek's container port.
