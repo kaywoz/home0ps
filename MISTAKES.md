@@ -455,6 +455,7 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the step order allowed `--serve` before deploy; re-running `tailscale serve` with an unchanged config didn't re-advertise (observed, not checked in Tailscale's source), and verify had no check of the control-plane state.
 - **Fix applied:** host re-advertised with `serve … off` then `serve …` per Service; script fix tracked in kaywoz/home0ps#499.
 - **Rule going forward:** a host step that serves a new Tailscale Service runs only after its Services deploy has succeeded on `main` (check the run first); a Service served earlier is turned off and on again.
+
 ### 2026-12-03 — mos (Tinyauth admitted nobody)
 
 - **Trigger:** wrong result on the host
