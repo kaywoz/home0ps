@@ -291,7 +291,7 @@
 		{
 			// host admin UIs are for admins only: observed hosts can't reach another host's Cockpit
 			"src":  "tag:observed",
-			"deny": ["svc:cockpit-sexy:443", "svc:arcane:443"],
+			"deny": ["svc:cockpit-sexy:443", "svc:arcane:443", "svc:pocket-id:443", "svc:tinyauth:443"],
 		},
 		// the Arcane UI is for admins: not for the monitoring host or the lab
 		{"src": "tag:monitoring", "deny": ["svc:arcane:443", "tag:storage:2376"]},
