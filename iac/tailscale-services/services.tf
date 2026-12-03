@@ -27,6 +27,8 @@ locals {
     filestash       = "File manager (storage backends)"
     rackpeek        = "Homelab inventory"
     arcane          = "Docker management and git-sync deploys (homenas)"
+    "pocket-id"     = "OIDC provider (passkeys) for admin UIs"
+    tinyauth        = "Forward-auth login via Pocket ID"
 
     # host admin UIs (Cockpit), auto-approved for tag:cockpit
     "cockpit-sexy" = "Host admin UI (monitoring host)"
