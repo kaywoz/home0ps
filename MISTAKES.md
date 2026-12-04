@@ -528,3 +528,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the store's path was verified on the host once but never written into the repo, so each session has to rediscover it.
 - **Fix applied:** the store is `/boot/config/system/cron.json` (read from `mos-nas/mos-rootfs` `mos-cron_update` and `mos-api` `cron.service.js`); its path is now in the MOS script headers and CLAUDE.md §9.
 - **Rule going forward:** when a host path is verified, record it in the script header or the host's `security/` doc in the same change, so the next session reads it instead of asking.
+
+### 2026-12-04 — chat (one block per step)
+
+- **Trigger:** misunderstanding corrected by kaywoz ("stop with the incessant use of prose block -> code block -> prose again")
+- **What happened:** multi-step host work was handed over as prose, a block, prose, another block, so a 3- or 8-step job meant as many pastes and as many chances to skip a check between them.
+- **Root cause:** §9 said "each step: label, block, Expect", which made every step its own block; the earlier one-liner rule covered a step's form, not how steps are grouped.
+- **Fix applied:** CLAUDE.md §9 "One block per host, one line per block", with a self-checking skeleton tested in bash and zsh.
+- **Rule going forward:** CLAUDE.md §9: all steps for one host in one single-line block (preflight, steps, verify, `ERR` trap, `DONE`); steps numbered in prose above it.
