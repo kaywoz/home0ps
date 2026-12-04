@@ -343,6 +343,9 @@ Added kaywoz, 2026-11-27:
 - A step that changes a host or service is a copy-paste one-liner, never
   "put X in file Y": secrets read with `read -s`, hostnames and paths
   found at run time. A click path only where no CLI or API exists.
+- Cron changes are always a CLI one-liner (kaywoz, 2026-12-04), also where
+  a platform manages cron (the MOS UI): edit its persistent store and the
+  live crontab, idempotent, then print the active lines.
 - Negative findings ("nothing else needed changing") get one line, not a
   list.
 - Bold marks section labels only, not the start of every bullet.

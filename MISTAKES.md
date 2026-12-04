@@ -512,3 +512,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Fix applied:** the workflow requires an `https://hc-ping.com/` URL and logs curl's exit code and HTTP status as a warning, never the URL.
 - **Rule going forward:** say "hosted healthchecks.io" or "tailnet Healthchecks", never just "Healthchecks"; a hidden error is replaced by a safe one (exit code, HTTP status, form check) as a `::warning::`.
 
+### 2026-12-04 — chat (cron lines handed over as a UI step)
+
+- **Trigger:** misunderstanding corrected by kaywoz ("always provide me with direct cli edits for cron, regardless of if it's managed by something else like MOS")
+- **What happened:** the Kopia host steps gave the two cron lines as "add these in the MOS UI cron jobs section", a UI step, while every other step was a one-liner. Where MOS stores those jobs was never looked up, so no CLI edit could be written.
+- **Root cause:** treated "MOS manages cron" as a reason for a click path, against §9 (a click path only where no CLI or API exists), without checking whether a CLI path exists.
+- **Fix applied:** CLAUDE.md §9 rule below; for the homenas, the file MOS keeps its cron jobs in is found on the host first, then edited by a one-liner.
+- **Rule going forward:** CLAUDE.md §9 chat: cron changes are a CLI one-liner that edits the persistent store (and the live crontab), on every host, whatever manages cron there.
+
