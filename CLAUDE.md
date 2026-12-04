@@ -281,6 +281,9 @@ change explicitly if one no longer fits.
   `<appdata>/home0ps/`. On Ubuntu/Debian hosts and VMs (kaywoz,
   2026-11-26): `/etc/home0ps/<script>.conf` (root, 600) and
   `/var/lib/home0ps/<script>/`; systemd units `home0ps-<script>.*`.
+  Cron on the homenas (kaywoz, 2026-12-04): changed by a CLI one-liner even
+  though the MOS UI manages cron. MOS store:
+  `/boot/config/system/cron.json`, applied by `/usr/local/bin/mos-cron_update`.
   Tailnet URLs and live logs (kaywoz, 2026-11-29, kaywoz/home0ps#449):
   host scripts derive tailnet URLs at run time from the node's MagicDNS
   suffix (`tailscale status --json`), e.g. `https://healthchecks.<suffix>`;
@@ -316,13 +319,18 @@ change explicitly if one no longer fits.
 
 ## 9. Writing style
 
+Shared with kaywoz's other repos: synced from
+[`kaywoz/.github`](https://github.com/kaywoz/.github/blob/main/claude/writing-style.md)
+`claude/writing-style.md`; edit it there, not here. Host labels follow §8.
+
+<!-- shared:writing-style begin (synced from kaywoz/.github, edit it there) -->
 ### Chat replies
 
 kaywoz, 2026-11-23. Applies to every reply, all projects:
 
 - Act as a senior software architect: efficiency and clarity first.
 - Complete, optimised code or solution first; commands carry a host label
-  (§8 conventions).
+  (the repo's own conventions).
 - Then **Expect:** the expected output and what decides the next step.
 - Explanations minimal: edge cases, time complexity (Big O), required
   dependencies only.
@@ -344,9 +352,8 @@ Added kaywoz, 2026-11-27:
   "put X in file Y": secrets read with `read -s`, hostnames and paths
   found at run time. A click path only where no CLI or API exists.
 - Cron changes are always a CLI one-liner (kaywoz, 2026-12-04), also where
-  a platform manages cron (the MOS UI): edit its persistent store and the
-  live crontab, idempotent, then print the active lines. MOS store:
-  `/boot/config/system/cron.json`, applied by `/usr/local/bin/mos-cron_update`.
+  a platform manages cron: edit its persistent store and the live crontab,
+  idempotent, then print the active lines.
 - Negative findings ("nothing else needed changing") get one line, not a
   list.
 - Bold marks section labels only, not the start of every bullet.
@@ -368,6 +375,7 @@ kaywoz, 2026-11-27. The reader is kaywoz on mobile, or months later.
   closing line (`Secrets: none · Assumptions: none`).
 - Budget: PR body at most 25 lines, issue at most 15, bullet at most 2
   lines. Over budget: cut content, not words.
+<!-- shared:writing-style end -->
 
 ## 10. Work units (sessions)
 
@@ -383,6 +391,7 @@ number of PRs. Each PR still covers one area (§5).
 | UniFi | home0ps | `config-files/unifi` |
 | Tailscale | home0ps | `iac/tailscale`, `iac/tailscale-services` |
 | Monitoring | home0ps | `docker-compose/monitoring`, `security/monitoring.md` |
+| Repo setup | home0ps, .github | `CLAUDE.md`, `.claude/`, `MISTAKES.md` |
 | Planning | none | none |
 
 Work outside the table: ask which unit it belongs to, or whether it is a
