@@ -162,6 +162,7 @@ preflight() {
 
 # kc [-it] ARGS...: one kopia command in a throwaway client container. The lock fds stay with this script.
 # A leftover stopped container of that name is removed; a running one means another command is in progress.
+SWAP_WARN="^WARNING: Your kernel does not support swap limit capabilities"   # docker run notice when --memory is set; noise
 kc() {
   local tty=() st; [ "${1:-}" = -it ] && { tty=(-it); shift; }
   st=$(docker inspect -f '{{.State.Running}}' "$CLIENT_NAME" 2>/dev/null || true)
@@ -175,7 +176,7 @@ kc() {
     -e KOPIA_LOG_DIR=/app/logs -e KOPIA_PERSIST_CREDENTIALS_ON_CONNECT=true -e KOPIA_CHECK_FOR_UPDATES=false \
     -v "$STATE/config:/app/config" -v "$STATE/cache:/app/cache" -v "$STATE/logs:/app/logs" \
     -v "$APPDATA:$APPDATA:ro" -v "$BOOT:$BOOT:ro" ${EXTRA_MOUNTS[@]+"${EXTRA_MOUNTS[@]}"} \
-    "$IMAGE" "$@" 8>&- 9>&-
+    "$IMAGE" "$@" 8>&- 9>&- 2> >(exec 8>&- 9>&-; grep -v --line-buffered "$SWAP_WARN" >&2)
 }
 stop_clients() {   # an interrupted run: its client container would otherwise keep running
   [ "$(docker inspect -f '{{.State.Running}}' "$CLIENT_NAME" 2>/dev/null || true)" = true ] || return 0
