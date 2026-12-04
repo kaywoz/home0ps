@@ -338,8 +338,20 @@ Added kaywoz, 2026-11-27:
   edge cases). Leave out a part with nothing in it.
 - Link the PR; don't restate its body. Chat says what changes for kaywoz,
   not what the diff says.
-- Each step: host label on the line above the block, never a `#` line
-  inside it; then the command or exact click path; then **Expect:**.
+- **One block per host, one line per block** (kaywoz, 2026-12-04): the
+  steps for one host are numbered in prose above it, then all of them run
+  in one code block holding a single line, then one **Expect:**. Never
+  prose → block → prose per step; fewer pastes beat fewer tokens. Host
+  label on the line above the block, never a `#` line inside it. A new
+  block only where the host changes, or a UI click, reboot or reconnect
+  sits between steps (a step that can drop the connection runs last).
+- The line checks itself: preflight (files, tools, state) first, verify
+  last, each step announced, an `ERR` trap naming the failed step, `DONE`
+  at the end. Subshell so a failure doesn't close kaywoz's shell; steps
+  joined with `;`, not `&&` (`set -e` ignores a failed `&&` left side);
+  no `#` or `!`; prompts by `printf` before `read -rs` (zsh has no `-p`).
+  Tested in bash and zsh:
+  `( set -euo pipefail; s(){ S="$*"; echo "== $S"; }; trap 'echo "FAILED at step: $S" >&2' ERR; s 1 preflight; …; s 2 apply; …; s 3 verify; …; echo DONE )`
 - A step that changes a host or service is a copy-paste one-liner, never
   "put X in file Y": secrets read with `read -s`, hostnames and paths
   found at run time. A click path only where no CLI or API exists.
@@ -383,6 +395,7 @@ number of PRs. Each PR still covers one area (§5).
 | UniFi | home0ps | `config-files/unifi` |
 | Tailscale | home0ps | `iac/tailscale`, `iac/tailscale-services` |
 | Monitoring | home0ps | `docker-compose/monitoring`, `security/monitoring.md` |
+| Meta | home0ps | `CLAUDE.md`, `MISTAKES.md`, `.claude/`, `archive/MISTAKES-2026.md` |
 | Planning | none | none |
 
 Work outside the table: ask which unit it belongs to, or whether it is a
