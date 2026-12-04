@@ -11,7 +11,8 @@
 # appdata snapshot and started again right after it, also on failure; the Kopia server and infra stay up.
 # Retention (14 daily, 8 weekly, 12 monthly) is applied by the server; this client can't delete or change it.
 #
-# Cron: MOS UI cron jobs section (`crontab` entries are lost at reboot on MOS). Via bash, because /boot is
+# Cron: MOS keeps cron jobs in /boot/config/system/cron.json ([{id,name,schedule,command,enabled,scriptPath}];
+# the UI writes it, /usr/local/bin/mos-cron_update rebuilds crontab from it). Via bash, because /boot is
 # mounted noexec. 03:00 is the MOS Backup plugin's slot, before SnapRAID at 04:30:
 #   0 3 * * *    bash /boot/config/home0ps/kopia-backup.sh
 #   0 12 * * 4   bash /boot/config/home0ps/kopia-backup.sh --restore-test
