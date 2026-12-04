@@ -261,7 +261,7 @@
 			"deny": ["tag:monitoring:9090", "tag:monitoring:8443"],
 		},
 		{"src": "tag:monitoring", "accept": ["macmini:45876"], "deny": ["macmini:22"]},
-		{"src": "tag:ci", "accept": ["svc:gatus:443"], "deny": ["svc:beszel:443", "svc:healthchecks:443", "tag:monitoring:22", "macmini:22"]},
+		{"src": "tag:ci", "accept": ["svc:gatus:443"], "deny": ["svc:gatus:80", "svc:beszel:443", "svc:healthchecks:443", "tag:monitoring:22", "macmini:22"]},
 		// admins reach each host's Cockpit by Service name
 		{"src": "${TS_PRIVUSER}", "accept": ["svc:cockpit-sexy:443"]},
 		{
