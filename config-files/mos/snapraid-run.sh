@@ -7,7 +7,7 @@
 # No sync guard on purpose (kaywoz, 2026-11-28): mass changes are expected to be valid; a bad
 # change is undone from the backup chain, not from parity.
 #
-# Cron: one line in the MOS UI's cron jobs section (`crontab` entries are lost at reboot on MOS).
+# Cron: one line in /boot/config/system/cron.json, applied by /usr/local/bin/mos-cron_update (`crontab` edits are lost on MOS).
 # Via bash, because /boot on MOS doesn't allow executing files directly. 04:30 is after the MOS
 # Backup plugin (03:00) and the Scrutiny collector (03:00):
 #   30 4 * * *  bash /boot/config/home0ps/snapraid-run.sh

@@ -3,7 +3,7 @@
 # LXCs and Docker containers that bind it (kaywoz/home0ps#197, #174, #320). Idempotent: run it at
 # boot and as a watchdog.
 #
-# Cron: add the lines in the MOS UI's cron jobs section. `crontab` entries are lost at reboot on MOS
+# Cron: add the lines to /boot/config/system/cron.json, then run /usr/local/bin/mos-cron_update. `crontab` entries are lost on MOS
 # (verified 2026-11-16):
 #   @reboot      bash /boot/config/home0ps/media-mount.sh
 #   */5 * * * *  bash /boot/config/home0ps/media-mount.sh     # watchdog: remounts if the mount died
