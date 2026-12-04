@@ -520,3 +520,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Fix applied:** CLAUDE.md §9 rule below; for the homenas, the file MOS keeps its cron jobs in is found on the host first, then edited by a one-liner.
 - **Rule going forward:** CLAUDE.md §9 chat: cron changes are a CLI one-liner that edits the persistent store (and the live crontab), on every host, whatever manages cron there.
 
+
+### 2026-12-04 — chat (MOS cron store handed back as a discovery step)
+
+- **Trigger:** second correction by kaywoz on the same point ("you know that we can edit the cron files correctly and directly in mos").
+- **What happened:** after the first correction, the reply still gave a "find the file first" step instead of an edit. Repo history (`git log -S`), the MOS docs and the session memory were then searched: the only path on record is the live crontab `/var/spool/cron/crontabs/root` (`archive/config-files/mos/bootstrap-docker-userns.sh`); the MOS persistent store is not recorded anywhere in git.
+- **Root cause:** the store's path was verified on the host once but never written into the repo, so each session has to rediscover it.
+- **Fix applied:** the one-liner finds the store by the job lines MOS already keeps there and edits it in the same command, failing closed unless exactly one plain-text match exists.
+- **Rule going forward:** when a host path is verified, record it in the script header or the host's `security/` doc in the same change, so the next session reads it instead of asking.
