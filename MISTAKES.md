@@ -503,3 +503,28 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the local Docker had no `userns-remap` and its own sysctl defaults; the difference was named as untested but the checks still shipped without a setting that makes them work either way.
 - **Fix applied:** `net.ipv4.ping_group_range` set on the Gatus service (PR 516).
 - **Rule going forward:** a container feature that depends on a kernel default (sysctls, ping sockets, ports below 1024) is set explicitly in compose when the host differs from the test setup (`userns-remap`, rootless), not left to the default.
+
+### 2026-12-03 — workflows (badge heartbeat failed silently)
+
+- **Trigger:** wrong result, found on the first run of `publish-badges.yml` with its Healthchecks.io secret
+- **What happened:** both pings failed after curl's retries and the run stayed green; the log said only "no answer", so neither the cause nor a wrong secret form showed.
+- **Root cause:** the secret held the tailnet Healthchecks URL: the chat said "healthchecks.io" without saying it meant the hosted service, not the tailnet instance. The 2026-11-30 rule (check a secret's form before first use) wasn't applied, and stderr was hidden with nothing safe logged in its place.
+- **Fix applied:** the workflow requires an `https://hc-ping.com/` URL and logs curl's exit code and HTTP status as a warning, never the URL.
+- **Rule going forward:** say "hosted healthchecks.io" or "tailnet Healthchecks", never just "Healthchecks"; a hidden error is replaced by a safe one (exit code, HTTP status, form check) as a `::warning::`.
+
+### 2026-12-04 — chat (cron lines handed over as a UI step)
+
+- **Trigger:** misunderstanding corrected by kaywoz ("always provide me with direct cli edits for cron, regardless of if it's managed by something else like MOS")
+- **What happened:** the Kopia host steps gave the two cron lines as "add these in the MOS UI cron jobs section", a UI step, while every other step was a one-liner. Where MOS stores those jobs was never looked up, so no CLI edit could be written.
+- **Root cause:** treated "MOS manages cron" as a reason for a click path, against §9 (a click path only where no CLI or API exists), without checking whether a CLI path exists.
+- **Fix applied:** CLAUDE.md §9 rule below; for the homenas, the file MOS keeps its cron jobs in is found on the host first, then edited by a one-liner.
+- **Rule going forward:** CLAUDE.md §9 chat: cron changes are a CLI one-liner that edits the persistent store (and the live crontab), on every host, whatever manages cron there.
+
+
+### 2026-12-04 — chat (MOS cron store handed back as a discovery step)
+
+- **Trigger:** second correction by kaywoz on the same point ("you know that we can edit the cron files correctly and directly in mos").
+- **What happened:** after the first correction, the reply still gave a "find the file first" step instead of an edit. Repo history (`git log -S`), the MOS docs and the session memory were then searched: the only path on record is the live crontab `/var/spool/cron/crontabs/root` (`archive/config-files/mos/bootstrap-docker-userns.sh`); the MOS persistent store is not recorded anywhere in git.
+- **Root cause:** the store's path was verified on the host once but never written into the repo, so each session has to rediscover it.
+- **Fix applied:** the store is `/boot/config/system/cron.json` (read from `mos-nas/mos-rootfs` `mos-cron_update` and `mos-api` `cron.service.js`); its path is now in the MOS script headers and CLAUDE.md §9.
+- **Rule going forward:** when a host path is verified, record it in the script header or the host's `security/` doc in the same change, so the next session reads it instead of asking.

@@ -4,11 +4,13 @@
 # badges/status.svg. Off until the repo variable BADGES_ENABLED is "true".
 # Secrets: TS_BADGES_OAUTH_CLIENT_ID / TS_BADGES_OAUTH_SECRET (OAuth client, auth_keys write, tag:ci only).
 # Reach: iac/tailscale/policy.hujson grants tag:ci tcp:443 to svc:gatus and nothing else.
+# Heartbeat: HC_BADGES_PING_URL (secret, an https://hc-ping.com/ ping URL, form checked; hosted, so a missed run alerts even
+# when the tailnet or the monitoring host is down). Without it the run just doesn't ping.
 name: publish badges
 
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    - cron: "37 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -24,6 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Heartbeat start
+        env:
+          HC: ${{ secrets.HC_BADGES_PING_URL }}
+        run: |
+          [ -n "$HC" ] || { echo "no HC_BADGES_PING_URL: no heartbeat"; exit 0; }
+          case "$HC" in https://hc-ping.com/?*) ;; *) echo "::warning::HC_BADGES_PING_URL isn't an https://hc-ping.com/ URL (value not shown): no heartbeat"; exit 0 ;; esac
+          code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC/start" 2>/dev/null) && rc=0 || rc=$?
+          [ "$code" = 200 ] && echo "heartbeat start: ok" || echo "::warning::heartbeat start failed: curl exit $rc, HTTP ${code:-none}"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -62,3 +73,14 @@ jobs:
           git commit -q -m "badges: Gatus health $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" badges
           echo "badges published"
+
+      - name: Heartbeat result
+        if: always()
+        env:
+          HC: ${{ secrets.HC_BADGES_PING_URL }}
+          RESULT: ${{ job.status }}
+        run: |
+          case "$HC" in https://hc-ping.com/?*) ;; *) exit 0 ;; esac   # start step said why
+          [ "$RESULT" = success ] && path="" || path="/fail"
+          code=$(curl -sS -m 10 --retry 3 -o /dev/null -w '%{http_code}' "$HC$path" 2>/dev/null) && rc=0 || rc=$?
+          [ "$code" = 200 ] && echo "heartbeat ${path:-success}: ok" || echo "::warning::heartbeat failed: curl exit $rc, HTTP ${code:-none}"
