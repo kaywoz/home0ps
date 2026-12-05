@@ -22,7 +22,7 @@
 #                                       Kopia's own prompt. The user must exist first, made on this host with
 #                                       config-files/ubuntu/kopia-backup.sh --server <host>
 #   kopia-backup.sh --dry-run           checks, the containers that would stop, the client's docker run line
-#   kopia-backup.sh --verify            read-only health report; exit 1 if anything fails
+#   kopia-backup.sh --verify            read-only health report; exit 1 if anything fails (WARN lines don't)
 #   kopia-backup.sh --test-append-only  snapshot an empty folder, then try to delete it and to change the
 #                                       client's retention: both must be refused
 #   kopia-backup.sh --restore-test [DIR]  restore one appdata folder (DIR, else a random one up to
@@ -38,7 +38,8 @@
 #   KOPIA_CONTAINER=kr-ccp-kopia-0101   server container: its image runs the client, its name is the URL host
 #   KOPIA_PORT=51515  KOPIA_NETWORK=proxy-kopia
 #   KOPIA_CERT=$APPDATA/kopia/config/tls.crt   server certificate; --setup pins its SHA256 fingerprint
-#   STOP_PROJECTS="apps media"          compose projects (label com.docker.compose.project) stopped for appdata
+#   STOP_PROJECTS="apps media"          compose projects (label com.docker.compose.project) stopped for appdata;
+#                                       one not deployed yet has nothing to stop (--verify warns)
 #   STOP_CONTAINERS="kr-ccp-timemachine-0101 kr-ccp-rustfs-0101 kr-ccp-pocketid-0101 kr-ccp-tinyauth-0101"
 #                                       also stopped; empty = none. Pocket ID and Tinyauth keep SQLite databases
 #                                       (sign-in unavailable for the snapshot's minutes; kaywoz, 2026-12-03)
@@ -327,8 +328,9 @@ fi
 
 # ---------------------------------------------------------------- --verify
 if [ "$MODE" = verify ]; then
-  fails=0
+  fails=0 warns=0
   ok() { echo "OK   $*"; }
+  warn() { echo "WARN $*"; warns=$((warns + 1)); }
   bad() { echo "FAIL $*"; fails=$((fails + 1)); }
   if out=$(preflight); then ok "Docker, $APPDATA on disk, $KOPIA_CONTAINER running, $KOPIA_NETWORK, client config present"
   else echo "$out"; fails=$((fails + $(printf '%s\n' "$out" | grep -c '^FAIL' || true))); fi
@@ -352,19 +354,19 @@ if [ "$MODE" = verify ]; then
   [ "$t" -gt 0 ] && [ $((now - t)) -le $((MAX_RESTORE_AGE_D * 86400)) ] \
     && ok "last restore test $(( (now - t) / 86400 )) d ago" || bad "no successful restore test in the last $MAX_RESTORE_AGE_D d ($EVENT_FILE)"
   cron=$(crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' || true)
-  echo "$cron" | grep -E 'kopia-backup\.sh[[:space:]]*$' >/dev/null && ok "cron line present" || bad "no cron line for kopia-backup.sh (MOS UI cron jobs)"
+  echo "$cron" | grep -E 'kopia-backup\.sh[[:space:]]*$' >/dev/null && ok "cron line present" || bad "no cron line for kopia-backup.sh (/boot/config/system/cron.json)"
   echo "$cron" | grep -E 'kopia-backup\.sh --restore-test' >/dev/null && ok "restore-test cron line present" \
-    || bad "no cron line for kopia-backup.sh --restore-test (MOS UI cron jobs)"
+    || bad "no cron line for kopia-backup.sh --restore-test (/boot/config/system/cron.json)"
   for p in $STOP_PROJECTS; do
     [ -n "$(docker ps -a -q --filter "label=com.docker.compose.project=$p" 2>/dev/null || true)" ] \
-      && ok "STOP_PROJECTS: project $p has containers" || bad "STOP_PROJECTS: no container labelled com.docker.compose.project=$p"
+      && ok "STOP_PROJECTS: project $p has containers" || warn "STOP_PROJECTS: project $p has no containers (not deployed, or misspelled)"
   done
   for c in $STOP_CONTAINERS; do
     docker inspect "$c" >/dev/null 2>&1 && ok "STOP_CONTAINERS: $c exists" || bad "STOP_CONTAINERS: no container $c"
   done
   [ -n "$HC_URL" ] && ok "Healthchecks URL $HC_URL" || bad "no HC_URL: not set in $CONF_FILE and tailscale gave no MagicDNS suffix"
   [ -n "$HC_PING_KEY" ] && ok "HC_PING_KEY present" || bad "HC_PING_KEY not set in $CONF_FILE"
-  [ "$fails" = 0 ] && { echo "all ok"; exit 0; }
+  [ "$fails" = 0 ] && { [ "$warns" = 0 ] && echo "all ok" || echo "ok, $warns warning(s)"; exit 0; }
   echo "$fails check(s) failed"; exit 1
 fi
 
