@@ -11,20 +11,35 @@
 # The stack needs MOS autostart on: `restart:` alone doesn't bring it back.
 # Data lives on the pool (${APPDATA}), never on MOS's RAM rootfs. Media comes read-only from the host's
 # rclone mount (config-files/mos/media-mount.sh, #197).
+
+# Shared settings (YAML anchors). x-hardened: restart, cap_drop ALL, no-new-privileges and log rotation
+# for every standard service (README "Container standard"); services with a register exception keep their
+# own lines and take x-logging only. Rotation lives here because MOS keeps no Docker daemon config
+# (archive/config-files/mos/docker-userns.sh).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
 services:
   jellyfin:
     image: jellyfin/jellyfin:latest
     container_name: kr-ccp-jellyfin-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2001:2001"
     group_add:
       - ${RENDER_GID}                         # host render group (getent group render on MOS)
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128   # Intel QSV / VA-API: render node only
     read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     tmpfs:
       - /tmp:size=256m
     pids_limit: 500
@@ -44,12 +59,9 @@ services:
   komga:
     image: gotson/komga:latest
     container_name: kr-ccp-komga-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2002:2002"
     read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     tmpfs:
       - /tmp:size=256m,exec                   # exec: the SQLite JDBC driver loads its native library from /tmp
     pids_limit: 300
@@ -69,21 +81,18 @@ services:
   homey:
     image: ghcr.io/athombv/homey-shs:latest
     container_name: kr-ccp-homey-0101
-    restart: unless-stopped
+    <<: *hardened
     # In the LXC Homey used network_mode: host to get the LXC's VLAN 13 address. On MOS, host network would
     # be the homenas's own network, so it gets a fixed macvlan address on VLAN 13 instead (discovery and
     # mDNS work on that L2 segment; to verify). Runs as the image's own user, root, with only the four
     # capabilities tested on the retired media LXC (2026-11-07): exception E3. Without remap that is host root; the
     # macvlan keeps it off the host's own addresses.
     read_only: true
-    cap_drop: [ALL]
     cap_add:
       - SETUID
       - SETGID
       - SYS_CHROOT
       - CHOWN
-    security_opt:
-      - no-new-privileges:true
     tmpfs:
       - /tmp:size=128m
       - /run:size=16m
