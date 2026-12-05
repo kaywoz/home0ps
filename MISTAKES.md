@@ -528,3 +528,11 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the store's path was verified on the host once but never written into the repo, so each session has to rediscover it.
 - **Fix applied:** the store is `/boot/config/system/cron.json` (read from `mos-nas/mos-rootfs` `mos-cron_update` and `mos-api` `cron.service.js`); its path is now in the MOS script headers and CLAUDE.md §9.
 - **Rule going forward:** when a host path is verified, record it in the script header or the host's `security/` doc in the same change, so the next session reads it instead of asking.
+
+### 2026-12-05 — workflows (badge heartbeat assumed hourly runs)
+
+- **Trigger:** something broke after merge — the hosted healthchecks.io check for `publish-badges.yml` kept reporting missed pings
+- **What happened:** the workflow and its heartbeat were designed for an hourly `schedule`; GitHub started 4 scheduled runs in about 25 hours, with gaps up to 9.5 h, so the 1 h check alerted although every run succeeded.
+- **Root cause:** treated a GitHub Actions `schedule` as a reliable clock; GitHub's docs say scheduled runs can be delayed or dropped under load.
+- **Fix applied:** the check runs on cron `37 * * * *` with 12 h grace; README and `security/monitoring.md` no longer promise hourly runs.
+- **Rule going forward:** a heartbeat on a GitHub Actions `schedule` gets a grace of hours, not one interval; anything that needs a firm cadence is started from outside GitHub.
