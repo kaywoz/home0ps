@@ -410,3 +410,9 @@ new one; add new units here.
 - **Close-out**, before leaving a session: everything pushed; PRs open or
   merged; `MISTAKES.md` entry for any correction; open follow-ups filed as
   issues (not left in chat); deferred ideas parked in an issue.
+- **Skill suggestion** (kaywoz, 2026-12-07): when a session's task has
+  succeeded (PR merged, or kaywoz confirmed it works on the host), suggest
+  turning its workflow into a skill under **Decide**: name, one line on
+  what it covers, path (`.claude/skills/<name>/SKILL.md`). If an existing
+  skill covers it, suggest updating that one. Build it only once kaywoz
+  OKs it (§6). No suggestion after a failed or abandoned task.
