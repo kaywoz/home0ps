@@ -55,7 +55,7 @@ What each dropped layer would have bought, and why it went:
 - **Considered and not used:** the MOS "Docker Local Host Access" plugin (tested in #310 §7d: one shim on the main interface only, no help for VLAN containers); tsdproxy and DockTail (both still need a path to every container; parked).
 
 ### Container standard and MOS specifics
-- **Applied everywhere** unless a stack's table says otherwise: non-root `user:`, `read_only` + `tmpfs` where it works, `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit`, `cpus`, `pids_limit`, healthcheck where the image has one, secrets as files (600, owned by the uid in `user:`), images on `:latest` (one exception, E7).
+- **Applied everywhere** unless a stack's table says otherwise: non-root `user:`, `read_only` + `tmpfs` where it works, `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit`, `cpus`, `pids_limit`, healthcheck where the image has one, secrets as files (600, owned by the uid in `user:`), images on `:latest` (one exception, E7). `restart`, `cap_drop: [ALL]`, `no-new-privileges` and log rotation come from each stack file's `x-hardened` anchor (`<<: *hardened`); a service with a register exception keeps its own lines and takes `logging: *logging` only. An app waits for its database or Redis with `depends_on: condition: service_healthy`.
 - **No userns-remap** (kaywoz, 2026-11-17). A uid in `user:` is the same uid on the host, so appdata and secret files are owned by it. Distinct uids per service keep one app out of another's data.
 
   | Range | Stack | uids |
@@ -72,7 +72,7 @@ What each dropped layer would have bought, and why it went:
 - **App data** (kaywoz, 2026-11-18): `APPDATA` is MOS's own appdata folder, `/var/mergerfs/merger-nvme/disk1/mos-docker/appdata` (as in `/boot/config/docker.json`), the same for every stack. Always the disk path, outside mergerfs (see Paths), never the `/mnt/merger-nvme/…` pool mount, even though both show the same files. The box starts fresh where possible: no app data is carried over from the old host's `appdata` unless a stack's migration step says so.
 - **One file per stack** (G2); each folder is one MOS stack.
 - **Monitoring:** one read-only socket proxy (`POST=0`) and one Beszel agent see every container. Dozzle reads this host through the proxy (no Dozzle agent: it would need the full socket). The guests' proxies, Hawser agents and native Beszel agents retire with the guests.
-- **Logs:** MOS has no journald (Devuan). Container logs go to the monitoring host (G5); Dozzle for live viewing.
+- **Logs:** MOS has no journald (Devuan) and keeps no Docker daemon config, so each stack file sets `json-file` with rotation (10 MB × 3 per container, `x-logging`) until G5 picks the driver. Container logs go to the monitoring host (G5); Dozzle for live viewing.
 
 ### MOS: deploy, restarts, NIC and backups (from #310)
 
