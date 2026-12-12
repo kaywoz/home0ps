@@ -1,6 +1,6 @@
 # Proposal: Docker stacks on the replacement homenas
 
-> **Status (2026-11-22):** **infra** runs as a MOS stack (cloudflared, Arcane). **apps phase 1** runs as an Arcane project since 2026-11-19; `apps-stack.sh --verify` all ok on 2026-11-22 (Atuin registration closed). **storage** runs as the Arcane project `storage` since 2026-11-22; Time Machine is discovered on VLAN 11 and the Mac mini's first backup is running; the Kopia repository is created once with the script's next steps. **media** and the apps profiles (paperless, Immich, archivers) are not deployed yet. Everything else in this README is the design those stacks follow.
+> **Status (2026-11-22; split 2026-12-03):** **arcane** runs as a MOS stack (Arcane alone); **infra** (cloudflared, Pocket ID, Tinyauth) is an Arcane project since the split ([Split of the infra stack](#split-of-the-infra-stack-2026-12-03); both `--verify` ok on the host the same day, except the Services and the Tinyauth client secret, which wait on the Tailscale PR). **apps phase 1** runs as an Arcane project since 2026-11-19; `apps-stack.sh --verify` all ok on 2026-11-22 (Atuin registration closed). **storage** runs as the Arcane project `storage` since 2026-11-22; Time Machine is discovered on VLAN 11 and the Mac mini's first backup is running; the Kopia repository is created once with the script's next steps. **media** and the apps profiles (paperless, Immich, archivers) are not deployed yet. Everything else in this README is the design those stacks follow.
 >
 > **Phase 1 approved (kaywoz, 2026-11-19):** the apps stack's bridge-only apps (mediasort, CannonCommander, Atuin, HedgeDoc, Filestash, RackPeek) are built first; paperless, Immich and the archivers wait behind compose profiles. Host steps: [`config-files/mos/apps-stack.sh`](../../config-files/mos/apps-stack.sh).
 >
@@ -9,11 +9,12 @@
 | Stack | File | Apps | Replaces |
 |---|---|---|---|
 | **media** | [`media/compose.yaml`](media/compose.yaml) | Jellyfin, Komga, Homey | the retired media LXC |
-| **infra** | [`infra/compose.yaml`](infra/compose.yaml) | cloudflared, the box's socket proxy and Beszel agent | the retired infra VM; the proxy and agent move from MOS-template deploys |
+| **arcane** | [`arcane/compose.yaml`](arcane/compose.yaml) | Arcane (MOS stack, deploys the others) | split from infra (2026-12-03) |
+| **infra** | [`infra/compose.yaml`](infra/compose.yaml) | cloudflared, Pocket ID, Tinyauth, the box's socket proxy and Beszel agent | the retired infra VM; the proxy and agent move from MOS-template deploys |
 | **apps** | [`apps/compose.yaml`](apps/compose.yaml) | mediasort, paperless-ngx, CannonCommander, Immich, ArchiveBox, ArchiveTeam Warrior, Atuin, HedgeDoc, Filestash, RackPeek | the apps VM |
 | **storage** | [`storage/compose.yaml`](storage/compose.yaml) | Kopia, Time Machine, RustFS, Scrutiny collector (once a day from MOS cron) | new (#43, #39, #103) |
 
-The MOS UI is the homenas's only management portal and its Docker UI (#312; Dockhand-home retires, I-Q1). The app lineup is kaywoz's (2026-11-16, from his GitHub stars, `kaywoz/mos-templates` and the MOS Hub catalogue). Off the table for now: Pocket ID, Ollama, copyparty, the S3 alternatives to RustFS.
+The MOS UI is the homenas's only management portal and its Docker UI (#312; Dockhand-home retires, I-Q1). The app lineup is kaywoz's (2026-11-16, from his GitHub stars, `kaywoz/mos-templates` and the MOS Hub catalogue). Off the table for now: Ollama, copyparty, the S3 alternatives to RustFS.
 
 ## Baseline
 
@@ -54,7 +55,7 @@ What each dropped layer would have bought, and why it went:
 - **Considered and not used:** the MOS "Docker Local Host Access" plugin (tested in #310 §7d: one shim on the main interface only, no help for VLAN containers); tsdproxy and DockTail (both still need a path to every container; parked).
 
 ### Container standard and MOS specifics
-- **Applied everywhere** unless a stack's table says otherwise: non-root `user:`, `read_only` + `tmpfs` where it works, `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit`, `cpus`, `pids_limit`, healthcheck where the image has one, secrets as files (600, owned by the uid in `user:`), images on `:latest` (one exception, E7).
+- **Applied everywhere** unless a stack's table says otherwise: non-root `user:`, `read_only` + `tmpfs` where it works, `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit`, `cpus`, `pids_limit`, healthcheck where the image has one, secrets as files (600, owned by the uid in `user:`), images on `:latest` (one exception, E7). `restart`, `cap_drop: [ALL]`, `no-new-privileges` and log rotation come from each stack file's `x-hardened` anchor (`<<: *hardened`); a service with a register exception keeps its own lines and takes `logging: *logging` only. An app waits for its database or Redis with `depends_on: condition: service_healthy`.
 - **No userns-remap** (kaywoz, 2026-11-17). A uid in `user:` is the same uid on the host, so appdata and secret files are owned by it. Distinct uids per service keep one app out of another's data.
 
   | Range | Stack | uids |
@@ -62,7 +63,7 @@ What each dropped layer would have bought, and why it went:
   | 20xx | media | 2001 Jellyfin, 2002 Komga (Homey: root, E3) |
   | 21xx | apps | 2104 mediasort, 2105 paperless, 2106 paperless Redis, 2111 Immich server, 2112 Immich ML, 2113 Immich Postgres, 2114 Immich Valkey, 2121 Atuin, 2123 HedgeDoc; CannonCommander runs as the Samba-only data user (A-Q2) |
   | image uids | apps | ArchiveBox 911, ArchiveTeam Warrior 1000, RackPeek 1654, Filestash its image's own user, 1000 (its startup check, 2026-12-02; A-Q10) |
-  | 22xx | infra | 2201 cloudflared; Beszel agent 65534; socket proxy root (E6) |
+  | 22xx | arcane, infra | 2202 Arcane (drops to it, E9); 2201 cloudflared, 2203 Pocket ID, 2204 Tinyauth; Beszel agent 65534; socket proxy root (E6) |
   | 23xx | storage | 2301 Kopia, 2302 RustFS, 2303 Time Machine share owner (the process is root, E4) |
 
 - **Paths:** MOS's root filesystem is RAM. All data lives under variables pointing at the pool; no relative paths. Two kinds (kaywoz, 2026-11-19):
@@ -71,15 +72,15 @@ What each dropped layer would have bought, and why it went:
 - **App data** (kaywoz, 2026-11-18): `APPDATA` is MOS's own appdata folder, `/var/mergerfs/merger-nvme/disk1/mos-docker/appdata` (as in `/boot/config/docker.json`), the same for every stack. Always the disk path, outside mergerfs (see Paths), never the `/mnt/merger-nvme/…` pool mount, even though both show the same files. The box starts fresh where possible: no app data is carried over from the old host's `appdata` unless a stack's migration step says so.
 - **One file per stack** (G2); each folder is one MOS stack.
 - **Monitoring:** one read-only socket proxy (`POST=0`) and one Beszel agent see every container. Dozzle reads this host through the proxy (no Dozzle agent: it would need the full socket). The guests' proxies, Hawser agents and native Beszel agents retire with the guests.
-- **Logs:** MOS has no journald (Devuan). Container logs go to the monitoring host (G5); Dozzle for live viewing.
+- **Logs:** MOS has no journald (Devuan) and keeps no Docker daemon config, so each stack file sets `json-file` with rotation (10 MB × 3 per container, `x-logging`) until G5 picks the driver. Container logs go to the monitoring host (G5); Dozzle for live viewing.
 
 ### MOS: deploy, restarts, NIC and backups (from #310)
 
 **Deploy procedure:**
 1. Put the secret files and data folders on the pool, owned by each service's uid (tables per stack).
-2. **infra** is a MOS stack: paste `compose.yaml` and `.env` in the MOS UI, **autostart on**. **media, apps and storage** go through **Arcane** (kaywoz, 2026-11-19): one project per stack, a pull-only git sync of `docker-compose/homenas/<stack>/compose.yaml` from `main`, the stack's `.env` values in the Arcane project. The host script per stack (`config-files/mos/<stack>-stack.sh`) prepares folders, secrets and the `.env` values first.
+2. **arcane** is a MOS stack: paste `compose.yaml` and `.env` in the MOS UI, **autostart on**. **infra, media, apps and storage** go through **Arcane** (kaywoz, 2026-11-19): one project per stack, a pull-only git sync of `docker-compose/homenas/<stack>/compose.yaml` from `main`, the stack's `.env` values in the Arcane project. The host script per stack (`config-files/mos/<stack>-stack.sh`) prepares folders, secrets and the `.env` values first.
 3. Add the host's `tailscale serve --service=…` lines for the stack's Services.
-4. Later changes: merge to `main`; Arcane's sync picks them up for its stacks. The infra stack is edited in the MOS UI (MOS keeps two copies of each MOS stack, the boot stick's and appdata's `compose_<stack>/`; an edit on disk leaves the stick copy stale). The repo's file stays the source of truth; what runs is checked against it with a `diff` (CLAUDE.md §2).
+4. Later changes: merge to `main`; Arcane's sync picks them up for its stacks. The arcane stack is edited in the MOS UI (MOS keeps two copies of each MOS stack, the boot stick's and appdata's `compose_<stack>/`; an edit on disk leaves the stick copy stale). The repo's file stays the source of truth; what runs is checked against it with a `diff` (CLAUDE.md §2).
 
 **Restarts:** MOS stacks come back through **MOS autostart**. **Arcane projects with `restart: unless-stopped` come back too** (reboot test, 2026-11-19: a throwaway Arcane project with `unless-stopped` was up again after the reboot, next to the infra stack), so the stack files keep `unless-stopped`. Start and restart Docker **only from the MOS UI** (or a reboot): a restart of the init script by hand doesn't bring the stacks back, and Docker isn't guaranteed to come up on MOS's data-root mount (2026-11-17: it ran on RAM after a manual restart).
 
@@ -88,7 +89,7 @@ What each dropped layer would have bought, and why it went:
 **Backups of appdata and the boot stick** (#475, kaywoz 2026-12-02): SnapRAID excludes appdata and Docker's folders (live data; #310), so appdata is protected only by the backup chain: Kopia snapshots into the repository in `2.backup/kopia` (copy 1, encrypted, under SnapRAID) → copies 2–4 (#255).
 - [`config-files/mos/kopia-backup.sh`](../../config-files/mos/kopia-backup.sh) on the boot stick, MOS UI cron daily 03:00, restore test Thursdays 12:00. Client `mover@<hostname>` (made with `config-files/ubuntu/kopia-backup.sh --server <host>`): append-only, retention 14 daily / 8 weekly / 12 monthly applied by the server.
 - The client is a short-lived container per command, `kr-ccp-kopiabackup-0101` (E10), on `proxy-kopia`, reaching `kr-ccp-kopia-0101` directly with the server certificate's fingerprint pinned; no tailnet grant involved.
-- The apps and media stacks, Time Machine and RustFS are stopped for the appdata snapshot (seconds to minutes) and started again right after, dependencies first; the Kopia server and infra stay up.
+- The apps and media stacks, Time Machine RustFS, Pocket ID and Tinyauth (SQLite; kaywoz, 2026-12-03) are stopped for the appdata snapshot (seconds to minutes) and started again right after, dependencies first; the Kopia server, Arcane and cloudflared stay up.
 - Healthchecks: `kopia-backup-<host>` (1 d + 3 h grace), `kopia-restore-<host>` (7 d + 6 h).
 - Cut-over: the MOS Backup plugin (03:00, plain gzip, one copy kept) runs next to it for 14 days, then is disabled and its archives in `2.backup/<host>/` are deleted (they hold `rclone.conf` with every crypt key).
 
@@ -132,30 +133,50 @@ What each dropped layer would have bought, and why it went:
 5. Start the stack with the LXC stopped; reuse Jellyfin's VLAN 13 address so Apple TV keeps pointing at it.
 6. Check playback with hardware transcoding, Homey devices, both Services, Dozzle. Keep the LXC stopped for a week, then archive it.
 
-## Stack 2 — infra
+## Stack 2 — arcane and infra
 
-| App | Container | Network | Serves |
-|---|---|---|---|
-| Arcane | `kr-ccp-arcane-0101` | `proxy-arcane`, `127.0.0.1:3552` | `svc:arcane`: the homenas's Docker UI and the git-sync deployer for the media, apps and storage stacks (#352) |
-| cloudflared | `kr-ccp-cloudflared-0101` | own bridge, egress only | the Cloudflare Tunnel for user-facing apps (§8's second access plane) |
-| socket proxy | `kr-ccp-socketproxy-0101` | bridge, `127.0.0.1:2375` | read-only Docker API for Dozzle and the Beszel agent (`tailscale serve --tcp=2375`, tag:monitoring only) |
-| Beszel agent | `kr-ccp-beszelagent-0101` | host network | host metrics and container stats, `LISTEN` on the tailnet IP only |
+Two stacks since 2026-12-03 (kaywoz): **arcane** is the MOS stack with Arcane alone (MOS autostart); **infra** is an Arcane project (pull-only git sync from `main`, so a merge deploys it). Arcane can't git-deploy a stack it runs in (its `RedeployProject` refuses with `ErrSelfRedeployBlocked`, and a git sync then pulls the files without applying them), so it can't sit in infra. Host steps: [`arcane-stack.sh`](../../config-files/mos/arcane-stack.sh) and [`infra-stack.sh`](../../config-files/mos/infra-stack.sh).
+
+| App | Stack | Container | Network | Serves |
+|---|---|---|---|---|
+| Arcane | arcane | `kr-ccp-arcane-0101` | `proxy-arcane`, `127.0.0.1:3552` | `svc:arcane`: the homenas's Docker UI and the git-sync deployer for the infra, media, apps and storage stacks (#352) |
+| cloudflared | infra | `kr-ccp-cloudflared-0101` | own bridge, egress only | the Cloudflare Tunnel for user-facing apps (§8's second access plane) |
+| Pocket ID | infra | `kr-ccp-pocketid-0101` | `proxy-pocketid`, `pocketid-backchannel`, `127.0.0.1:1411` | `svc:pocket-id`: the OIDC provider for home0ps admin UIs, passkeys only (#487) |
+| Tinyauth | infra | `kr-ccp-tinyauth-0101` | `proxy-tinyauth`, `pocketid-backchannel`, `127.0.0.1:3003` | `svc:tinyauth`: forward-auth for apps with no or weak login, sign-in only via Pocket ID (#489) |
+| socket proxy | infra | `kr-ccp-socketproxy-0101` | bridge, `127.0.0.1:2375` | read-only Docker API for Dozzle and the Beszel agent (`tailscale serve --tcp=2375`, tag:monitoring only) |
+| Beszel agent | infra | `kr-ccp-beszelagent-0101` | host network | host metrics and container stats, `LISTEN` on the tailnet IP only |
 
 | Service | Deviation | Why |
 |---|---|---|
 | Arcane | **E9:** full Docker socket; starts as root and drops to `PUID`/`PGID` 2202 (no `user:`); not `read_only`, no `cap_drop` until the build shows what its setup needs; `cgroup: host` | a deployer needs to create containers (≈ root on the box, like MOS's own UI); the start-as-root setup and `cgroup: host` are upstream's documented way (getarcane.app installation docs) |
 | cloudflared | metrics pinned to `127.0.0.1:20241` | container builds otherwise bind `0.0.0.0` |
+| Tinyauth | token and userinfo URLs on the container name over `pocketid-backchannel` (`internal: true`); only the browser's authorize URL uses the tailnet name | Tinyauth checks no ID token (v5.2.0 `oauth_service.go`), so the back-channel needs no tailnet hairpin or grant. Pocket ID's `INTERNAL_APP_URL` stays unset so its discovery document stays usable from other hosts |
+| Tinyauth | lint suppression CL-0020 (**E11**) | its keys `…CLIENTSECRETFILE` and `…TOKENURL` miss the linter's `_FILE`/`_URL` exemptions; the values are a file path and a URL |
 | socket proxy | **E6:** root, no `cap_drop` | it opens `docker.sock`; `POST=0` is the control, as today |
 | Beszel agent | `network_mode: host` | upstream requirement for interface stats; key and token as files |
 | socket proxy, Beszel agent | compose profile `monitoring`, off | they only feed the monitoring host, which isn't running now (kaywoz, 2026-11-18); started with the profile once it's back |
 
-**Secrets:** Arcane's encryption key and first admin password as files (`ARCANE_ENCRYPTION_KEY_FILE`, `ARCANE_DEFAULT_ADMIN_PASSWORD_FILE`, owned 2202; Arcane's `config.go` marks both `options:"file"`); the tunnel token as a file (`TUNNEL_TOKEN_FILE`; never `TUNNEL_TOKEN`, env vars are readable through the socket proxy); the Beszel `key` and `token` (owned 65534).
+**Secrets:** Arcane's encryption key and first admin password as files (`ARCANE_ENCRYPTION_KEY_FILE`, `ARCANE_DEFAULT_ADMIN_PASSWORD_FILE`, owned 2202; Arcane's `config.go` marks both `options:"file"`); Pocket ID's encryption key (`ENCRYPTION_KEY_FILE`, owned 2203; `options:"file"` in its `env_config.go`), generated by the script; Tinyauth's client secret from Pocket ID (`…CLIENTSECRETFILE`, owned 2204), read with `read -s` by `infra-stack.sh --client-secret` (an empty placeholder until then, so the stack starts); Tinyauth's sign-in whitelist (`…WHITELISTFILE`, owned 2204, one email per line: PII, so a host file, never git), written by `infra-stack.sh --whitelist` (an empty placeholder admits nobody: Tinyauth's ACL policy is `deny`, and v5.2.0 `IsEmailWhitelisted` treats an empty list as abstain); the tunnel token as a file (`TUNNEL_TOKEN_FILE`; never `TUNNEL_TOKEN`, env vars are readable through the socket proxy); the Beszel `key` and `token` (owned 65534).
 
 **Decisions** (kaywoz, 2026-11-17):
-- **I-Q1:** Dockhand-home retires for home. **Updated 2026-11-19 (kaywoz, #352):** Arcane in this stack is the homenas's Docker UI and deploys the media, apps and storage stacks by git sync; the MOS UI stays the hardware portal and runs this infra stack (MOS autostart). Dockhand-lab is unaffected.
+- **I-Q1:** Dockhand-home retires for home. **Updated 2026-11-19 (kaywoz, #352):** Arcane is the homenas's Docker UI and deploys the media, apps and storage stacks by git sync; the MOS UI stays the hardware portal and runs this infra stack (MOS autostart). Dockhand-lab is unaffected. **Updated 2026-12-03 (kaywoz):** Arcane moves to its own MOS stack `arcane`; infra becomes an Arcane project like the others.
 - **I-Q2:** a public app is reached by cloudflared joining that app's `proxy-<app>` network. Jellyfin, if ever public: a UniFi rule from cloudflared's egress to Jellyfin's address, 8096 only.
 - **I-Q3 — open (tbd):** no app is public yet; cloudflared joins no app network until one is picked.
 - **I-Q4 — superseded by the baseline:** no sidecars; the host serves every Service.
+
+### Split of the infra stack (2026-12-03)
+
+kaywoz, 2026-12-03: the MOS stack "infra" (Arcane, cloudflared, Pocket ID, Tinyauth) becomes the MOS stack **arcane** (Arcane) and the Arcane project **infra** (the rest). Container names, uids, data, secrets and Tailscale Services stay; nothing is copied. Done once, on the homenas:
+
+1. `arcane-stack.sh` and `infra-stack.sh` (both keep every existing secret; they render `arcane-stack/mos.env` + `compose.yaml` and `infra-stack/arcane.env`).
+2. A copy of `${APPDATA}/{arcane,pocketid,tinyauth,cloudflared}` first (root, 600, deleted after step 5): that MOS's stack delete leaves appdata alone is *unverified*. Then MOS UI: stop and delete the stack "infra" (its containers and networks go). The compose project name "infra" must be free before Arcane uses it.
+3. MOS UI: new stack "arcane" from `arcane-stack/`, autostart on, start. Arcane comes back with its data.
+4. Arcane: project "infra", pull-only git sync of `docker-compose/homenas/infra/compose.yaml` from `main`, environment from `infra-stack/arcane.env`; deploy.
+5. `arcane-stack.sh --verify` and `infra-stack.sh --verify`: each container in its project, limits set, no MOS label left on the infra containers.
+
+Downtime: Arcane for the minutes between 2 and 3; cloudflared, Pocket ID and Tinyauth until 4. None is in use yet (no public app, I-Q3; no sign-in yet).
+
+**Pocket ID and Tinyauth, after the first start (UI, not scriptable):** at `https://pocket-id.<tailnet>.ts.net/setup` create the first admin and register a passkey (whoever reaches `/setup` first becomes admin: only admins have a grant, and the Service isn't served until the stack runs). Create the group `admins` and the OIDC client for Tinyauth: custom client ID `tinyauth`, confidential, PKCE on, callback `https://tinyauth.<tailnet>.ts.net/api/oauth/callback/pocketid`, allowed user groups `admins` only (a generated client ID instead goes in `infra-stack.conf` as `TINYAUTH_CLIENT_ID` and the Arcane project's env). Then `infra-stack.sh --client-secret` and `infra-stack.sh --whitelist` (your Pocket ID email, exactly as Pocket ID shows it). Self-signup stays off (Pocket ID's default). The script prints the exact steps with the tailnet name filled in.
 
 **Arcane, after the first start (UI, not scriptable):** sign in with the admin password file's value and change it; add a passkey; add this repo as a Git repository (public, no credential) and one **pull-only** sync per stack (`docker-compose/homenas/<stack>/compose.yaml`, branch `main`), each with its `.env` values set in the project. Push and pull-and-push stay off.
 
@@ -207,7 +228,7 @@ What each dropped layer would have bought, and why it went:
 - **A-Q1:** mediasort built in GitHub Actions and pushed to ghcr.io; the workflow is its own PR.
 - **A-Q2:** CannonCommander serves `1.data` and `tmp` only (`${SHARE_DATA}`, `${SHARE_TMP}`, under `/mnt/user`), local accounts. It runs as the **Samba-only data user** that owns both folders and that the MOS SMB shares use, so SMB and CannonCommander write as the same owner. Done on the host: both folders owned by that user and MOS's `mos` group, 755. To verify at build: it starts with the entrypoint bypassed and `read_only`; fallback is the image's root entrypoint dropping to the data user (E8).
 - **A-Q3:** existing photos as a read-only external library (`${PHOTOS_LIBRARY}:/external:ro`), readable by uid 2111.
-- **A-Q4:** Immich ML off. **A-Q5:** the Postgres version tag accepted. **A-Q6:** upload through paperless's UI or app. **A-Q8:** Atuin on `:latest`. **A-Q9:** HedgeDoc 1.x. **A-Q10:** both file managers; at build check Filestash's uid against the Warrior's 1000. **A-Q11:** no tinyauth; RackPeek and the Warrior limited by grant.
+- **A-Q4:** Immich ML off. **A-Q5:** the Postgres version tag accepted. **A-Q6:** upload through paperless's UI or app. **A-Q8:** Atuin on `:latest`. **A-Q9:** HedgeDoc 1.x. **A-Q10:** both file managers; at build check Filestash's uid against the Warrior's 1000. **A-Q11:** no tinyauth; RackPeek and the Warrior limited by grant. **Updated 2026-12-03 (kaywoz, #489):** Tinyauth in the infra stack, signing in via Pocket ID, will front the Warrior and the Kopia UI by Caddy forward-auth (later PRs); RackPeek stays limited by grant.
 - **A-Q12:** the archivers on VLAN 31 with internet-only UniFi rules; revisit once the lab is built.
 
 ## Stack 4 — storage
@@ -258,6 +279,7 @@ Named exceptions to the container standard (CLAUDE.md §8). Without remap, conta
 | E7 | Immich Postgres | a version tag | no moving tag exists (A-Q5) |
 | E10 | Kopia backup client | root with `DAC_READ_SEARCH`, to read every app's files | `cap_drop: ALL` + that one capability, `no-new-privileges`, `read_only`; sources mounted read-only, writes only its own state folder; `proxy-kopia` only; runs minutes a day (`docker run --rm`), append-only Kopia user |
 | E9 | Arcane | full Docker socket; starts as root, drops to 2202; not `read_only`, no `cap_drop` (yet) | manages only this host (no agents elsewhere); UI only via `svc:arcane`, admins only; own login with passkeys; git sync pull-only from `main`, no webhook; `127.0.0.1` port |
+| E11 | Tinyauth | compose-lint CL-0020 suppressed for the service | a naming false positive (`…CLIENTSECRETFILE`, `…TOKENURL`); no secret is set as env, `--verify` checks it |
 | (E8) | CannonCommander | only if the bypassed entrypoint fails at build: root entrypoint dropping to the data user | see A-Q2 |
 
 **Further mitigations for E1 and E2**, when built: Beszel alerts on sustained CPU/network spikes, Diun (#101) and Trivy (#102) for the two images, IDS/IPS on VLAN 31 if the gateway allows it (#202). Not proposed: Falco or Tetragon (privileged eBPF agents; proportionality).
@@ -269,7 +291,7 @@ Named exceptions to the container standard (CLAUDE.md §8). Without remap, conta
 - **G3:** the role is **homenas**; the Tailscale tag stays `tag:storage`.
 - **G5:** container logs go to the monitoring host; driver chosen with its revival (#225).
 - **G6:** VLANs 11, 13 and 31 tagged on the homenas's switch port, each with an address block outside DHCP for the macvlans.
-- **G7 — 8 GB of RAM.** Sum of `mem_limit`s: media 2.8 GB, infra 0.3 GB, apps 5.4 GB (Immich ML off), storage 1.3 GB, ≈ 9.8 GB of caps before MOS itself. Caps over physical RAM are fine while peaks don't line up (Jellyfin transcoding, paperless OCR, ArchiveBox's Chromium, Immich imports). Watch Beszel the first weeks; next cuts are the archivers (start on demand), then Filestash.
+- **G7 — 8 GB of RAM.** Sum of `mem_limit`s: media 2.8 GB, arcane 0.5 GB, infra 0.5 GB (cloudflared, Pocket ID, Tinyauth; monitoring profile off), apps 5.4 GB (Immich ML off), storage 1.3 GB, ≈ 10.5 GB of caps before MOS itself. Caps over physical RAM are fine while peaks don't line up (Jellyfin transcoding, paperless OCR, ArchiveBox's Chromium, Immich imports). Watch Beszel the first weeks; next cuts are the archivers (start on demand), then Filestash.
 - **G7b — 4 CPUs** (`nproc` 4, kaywoz, 2026-11-26). Every service has a `cpus` cap, at most 3 so MOS, Samba and mergerfs keep a core: Jellyfin 3 (transcoding); Immich server, Immich ML, paperless and Kopia 2; databases, ArchiveBox, Komga, Homey, Arcane, Time Machine and RustFS 1; the rest 0.5 or less. Caps, not reservations: their sum is over 4, which is fine while peaks don't line up (as G7). A container held at its cap shows `CPU %` near `cpus` × 100 in `docker stats`; raise that cap first.
 - **G8 — egress** (narrowed 2026-11-17): containers get egress through their bridge via the host; only the archivers leave through VLAN 31 (macvlan), and Jellyfin and Homey through VLAN 13 as its members. VLAN 24 isn't used by Docker.
 - **G9 — device isolation on VLAN 31** (kaywoz, 2026-11-18): VLAN 31 also holds containers from other hosts, so UniFi's device isolation is on for that network: VLAN 31 clients can't reach each other through the switch, only the gateway (internet, and routed traffic such as the macvlan Services' path from the homenas). Services that need to talk across hosts do it over Tailscale with a grant. It doesn't cover macvlan containers on the same host (the kernel switches those internally); on the homenas that is only the two archivers. To verify after enabling: test (d) still answers.
@@ -294,6 +316,7 @@ Not in these files; each closed before the stacks hold real data:
 
 - **Arcane** (#352 tests): whether its setup needs capabilities beyond the defaults (then `cap_drop` with the needed ones added back); default sync interval; whether a pull sync removes containers of a deleted service; how the MOS UI shows stacks Arcane deployed. (The reboot question is answered: they come back with `unless-stopped`, see Restarts.)
 
+- **Pocket ID, Tinyauth** (#489): `read_only`, uids 2203/2204, limits and the back-channel reach verified on the host (`infra-stack.sh --verify`, 2026-12-03). First sign-in (token exchange over the back-channel) works, 2026-12-03. Open: the `groups` claim reaching Tinyauth's per-app group check; `svc:tinyauth` behind Caddy forward-auth (later PRs).
 - `read_only` for cloudflared, paperless-ngx, CannonCommander, Kopia, RustFS, HedgeDoc, Filestash and the Immich containers. **Where it fails, drop it** and note it in the stack's table.
 - Non-root: Immich Postgres with an arbitrary uid, Kopia.
 - Image uids and ports: Filestash's uid, RackPeek's container port.

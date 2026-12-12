@@ -1,10 +1,48 @@
 storage:
   type: sqlite
   path: /data/data.db
+  caching: true                    # write-through cache: faster dashboard loads
+  maximum-number-of-results: 500   # about 16 h of history at a 2 min interval (default 100)
 
+# ${TS_TAILNET_DOMAIN} is filled in by Gatus from its environment (compose.yaml, host .env): the tailnet
+# name never lands in git.
 ui:
-  title: monitoring
+  title: home0ps status
+  header: home0ps
+  dashboard-heading: home0ps
+  dashboard-subheading: Tailscale Services, public sites and tailnet hardware, generated from git
+  logo: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+  favicon:   # browsers pick the sized entries first
+    default: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+    size16x16: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+    size32x32: https://raw.githubusercontent.com/kaywoz/home0ps/main/files/pix/krypinet-logo-small.PNG
+  link: https://github.com/kaywoz/home0ps
+  default-sort-by: group
+  # Gatus fits the logo into a 48 px square; a larger square shows the emblem's text
+  custom-css: |
+    header .w-12.h-12 { width: 4.5rem; height: 4.5rem; }
+  buttons:
+    - name: Beszel
+      link: https://beszel.${TS_TAILNET_DOMAIN}
+    - name: Dozzle
+      link: https://dozzle.${TS_TAILNET_DOMAIN}
+    - name: Healthchecks
+      link: https://healthchecks.${TS_TAILNET_DOMAIN}
+    - name: Homelable
+      link: https://homelable.${TS_TAILNET_DOMAIN}
 
+# While the internet is unreachable, Gatus pauses checks instead of failing every one of them.
+connectivity:
+  checker:
+    target: 1.1.1.1:53
+    interval: 1m
+
+# An invalid update keeps the running config instead of crashing Gatus (services.yaml is rendered
+# by gatus-sync.sh every 15 min; CI starts Gatus on the rendered config before merge).
+skip-invalid-config-update: true
+
+# Tailscale Services and krypi.net records are checked from services.yaml, generated from git
+# (docker-compose/monitoring/gatus/checks.toml). Add only checks that aren't a service or a record here.
 endpoints:
   # --- External checks (internet) ---
   # Cloudflare Access apps: expect the redirect to Access; a 200 means auth is gone.

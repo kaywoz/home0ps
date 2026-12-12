@@ -17,7 +17,8 @@
 #   offsite-copy.sh --target T --restore-test   restores one file into a temporary folder on the pool
 #                                               and compares its sha256 with the source
 #
-# Cron: MOS UI cron jobs section (`crontab` entries are lost at reboot on MOS). Via bash, because /boot
+# Cron: MOS keeps cron jobs in /boot/config/system/cron.json; /usr/local/bin/mos-cron_update rebuilds
+# crontab from it (`crontab` edits are lost). Via bash, because /boot
 # on MOS doesn't allow executing files directly:
 #   0 6 * * *    bash /boot/config/home0ps/offsite-copy.sh --target storagebox
 #   0 6 * * 6    bash /boot/config/home0ps/offsite-copy.sh --target s3

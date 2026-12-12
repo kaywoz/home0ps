@@ -4,6 +4,7 @@ gatus/data/
 gatus/config/heartbeat.yaml
 gatus/config/security.yaml
 gatus/config/alerting.yaml
+gatus/config/services.yaml
 beszel/
 dozzle/
 healthchecks/

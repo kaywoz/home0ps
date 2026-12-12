@@ -13,6 +13,7 @@
 #   ./gatus-set-password.sh, ./dozzle-setup.sh (both from /srv/docker), the Healthchecks admin
 #   (docker compose exec healthchecks /opt/healthchecks/manage.py createsuperuser), Beszel's first login and
 #   "Add system" with host 172.31.250.1 port 45876, gatus/config/heartbeat.yaml and alerting.yaml.
+#   Generated Gatus checks: ./config-files/ubuntu/gatus-sync.sh --setup (timer, from main).
 # Homelable: keys, a login (never admin/admin), the git-sync deploy key and GitHub's host keys are generated here.
 #   kaywoz sets HOMELABLE_SCANNER_RANGES, HOMELABLE_UNIFI_HOST and HOMELABLE_UNIFI_API_KEY in .env, adds the
 #   printed deploy key (write) to the docs repository, and moves homelable/secrets/initial-password into
@@ -29,7 +30,7 @@ case "${1:-}" in
   --dry-run) MODE=dry ;;
   --serve) MODE=serve ;;
   --verify) MODE=verify ;;
-  -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
   "") ;;
   *) echo "unknown option: $1" >&2; exit 1 ;;
 esac

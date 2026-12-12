@@ -13,8 +13,10 @@ rules:
     reason: "CLAUDE.md §8: no digest pinning by decision"
   CL-0001:
     exclude_services:
-      arcane: "CLAUDE.md §8 Arcane exception (homenas E9): full local socket, manages only the homenas"
       socketproxy: "compose rules: the only general socket mount; POST=0 read-only API (homenas E6)"
   CL-0008:
     exclude_services:
       beszelagent: "by design: host netns is the only way to read the host's network counters"
+  CL-0020:
+    exclude_services:
+      tinyauth: "homenas E11: Tinyauth names its secret-file and URL keys without the _FILE/_URL underscore (CLIENTSECRETFILE, TOKENURL); no secret is set as env"

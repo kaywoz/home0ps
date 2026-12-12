@@ -24,6 +24,7 @@
 		"tag:mgmt":       ["group:privusers"], //mgmt ui still exposed directly on 80/443, not yet behind proxy
 		"tag:observed":   ["group:privusers"], //hosts/collectors shipping logs, pinging healthchecks, pulled by the monitor
 		"tag:cockpit":    ["group:privusers"], //hosts serving their own Cockpit as svc:cockpit-<device> (auto-approved); never lab hosts (§8 zones)
+		"tag:ci":         ["group:privusers"], //ephemeral GitHub Actions nodes (publish-badges.yml): read Gatus badges only
 
 		///////////////////////////////////////////////////////////////////
 		//"tag:app-golink":       ["group:privusers"], //golink container access
@@ -71,6 +72,8 @@
 			"svc:beszel":  ["tag:monitoring"],
 			"svc:dozzle":  ["tag:monitoring"],
 			"svc:healthchecks": ["tag:monitoring"],
+			"svc:homelable":     ["tag:monitoring"],
+			"svc:homelable-mcp": ["tag:monitoring"],
 			// storage host app UIs
 			"svc:archivebox":      ["tag:storage"],
 			"svc:archivewarrior":  ["tag:storage"],
@@ -86,8 +89,11 @@
 			"svc:hedgedoc":        ["tag:storage"],
 			"svc:filestash":       ["tag:storage"],
 			"svc:rackpeek":        ["tag:storage"],
-			// homenas Docker UI and git-sync deployer (infra stack, full socket: admins only)
+			// homenas Docker UI and git-sync deployer (arcane stack, full socket: admins only)
 			"svc:arcane":          ["tag:storage"],
+			// homenas infra stack: OIDC provider and forward-auth (tier 0, admins only)
+			"svc:pocket-id":       ["tag:storage"],
+			"svc:tinyauth":        ["tag:storage"],
 			// host admin UIs (Cockpit): any host tagged tag:cockpit, whatever its role (kaywoz, 2026-11-26).
 			// Any tag:cockpit host could claim another host's name; accepted (one admin, Cockpit login + Origins).
 			"svc:cockpit-sexy":    ["tag:cockpit"],
@@ -138,7 +144,8 @@
 		{
 			// admins -> admin UIs by service name (not by node/port)
 			"src": ["autogroup:admin"],
-			"dst": ["svc:gatus", "svc:beszel", "svc:dozzle", "svc:healthchecks", "svc:cockpit-sexy", "svc:arcane"],
+			"dst": ["svc:gatus", "svc:beszel", "svc:dozzle", "svc:healthchecks", "svc:cockpit-sexy", "svc:arcane",
+			        "svc:pocket-id", "svc:tinyauth", "svc:homelable", "svc:homelable-mcp"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -183,6 +190,12 @@
 			"ip":  ["tcp:45876"],
 		},
 		{
+			// README badges: the publish-badges workflow reads Gatus's badge routes; nothing else
+			"src": ["tag:ci"],
+			"dst": ["svc:gatus"],
+			"ip":  ["tcp:443"],
+		},
+		{
 			// observed hosts ping job heartbeats (tailnet only; healthchecks isn't published elsewhere)
 			"src": ["tag:observed"],
 			"dst": ["svc:healthchecks"],
@@ -200,6 +213,22 @@
 			// one write flow, append-only by Kopia ACL (no delete); CLAUDE.md §8 "Monitoring pulls" exception
 			"src": ["tag:monitoring"],
 			"dst": ["svc:kopia"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			// monitoring host's Caddy asks Tinyauth whether a request is signed in (forward-auth for Dozzle)
+			"src": ["tag:monitoring"],
+			"dst": ["svc:tinyauth"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			// Homelable status checks: the monitoring host reads the Service UIs (kaywoz, 2026-12-03).
+			// Not svc:arcane (full socket); svc:kopia and svc:tinyauth have their own grants.
+			"src": ["tag:monitoring"],
+			"dst": ["svc:gatus", "svc:beszel", "svc:dozzle", "svc:healthchecks", "svc:homelable", "svc:cockpit-sexy",
+			        "svc:archivebox", "svc:archivewarrior", "svc:scrutiny", "svc:rustfs", "svc:s3",
+			        "svc:paperless", "svc:cannoncommander", "svc:immich", "svc:atuin", "svc:hedgedoc", "svc:filestash", "svc:rackpeek",
+			        "svc:jellyfin", "svc:komga", "svc:pocket-id"],
 			"ip":  ["tcp:443"],
 		},
 		{
@@ -232,6 +261,7 @@
 			"deny": ["tag:monitoring:9090", "tag:monitoring:8443"],
 		},
 		{"src": "tag:monitoring", "accept": ["macmini:45876"], "deny": ["macmini:22"]},
+		{"src": "tag:ci", "accept": ["svc:gatus:443"], "deny": ["svc:gatus:80", "svc:beszel:443", "svc:healthchecks:443", "tag:monitoring:22", "macmini:22"]},
 		// admins reach each host's Cockpit by Service name
 		{"src": "${TS_PRIVUSER}", "accept": ["svc:cockpit-sexy:443"]},
 		{
@@ -281,11 +311,26 @@
 		{
 			// host admin UIs are for admins only: observed hosts can't reach another host's Cockpit
 			"src":  "tag:observed",
-			"deny": ["svc:cockpit-sexy:443", "svc:arcane:443"],
+			"deny": ["svc:cockpit-sexy:443", "svc:arcane:443", "svc:pocket-id:443", "svc:tinyauth:443"],
 		},
 		// the Arcane UI is for admins: not for the monitoring host or the lab
 		{"src": "tag:monitoring", "deny": ["svc:arcane:443", "tag:storage:2376"]},
 		{"src": "tag:hypervisor", "deny": ["svc:arcane:443", "tag:storage:2376"]},
+		// Pocket ID and Tinyauth: admins and the monitoring host (forward-auth, status checks) reach both; the lab neither
+		{"src": "${TS_PRIVUSER}", "accept": ["svc:pocket-id:443", "svc:tinyauth:443"]},
+		{"src": "tag:monitoring", "accept": ["svc:tinyauth:443", "svc:pocket-id:443"]},
+		{"src": "tag:hypervisor", "deny": ["svc:pocket-id:443", "svc:tinyauth:443"]},
+		// Homelable: admins reach UI and MCP; the monitoring host checks the Service UIs (not Arcane); observed hosts and the lab reach neither
+		{"src": "${TS_PRIVUSER}", "accept": ["svc:homelable:443", "svc:homelable-mcp:443"]},
+		{
+			"src":    "tag:monitoring",
+			"accept": ["svc:gatus:443", "svc:beszel:443", "svc:dozzle:443", "svc:healthchecks:443", "svc:homelable:443", "svc:cockpit-sexy:443",
+			           "svc:archivebox:443", "svc:archivewarrior:443", "svc:scrutiny:443", "svc:rustfs:443", "svc:s3:443",
+			           "svc:paperless:443", "svc:cannoncommander:443", "svc:immich:443", "svc:atuin:443", "svc:hedgedoc:443", "svc:filestash:443", "svc:rackpeek:443",
+			           "svc:jellyfin:443", "svc:komga:443", "svc:pocket-id:443"],
+		},
+		{"src": "tag:observed", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
+		{"src": "tag:hypervisor", "deny": ["svc:homelable:443", "svc:homelable-mcp:443"]},
 	],
 
 	"sshTests": [

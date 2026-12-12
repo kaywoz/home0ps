@@ -285,15 +285,47 @@ Next, in Arcane (https://arcane.$tn.ts.net):
 MSG
 }
 
+# ---- Tailscale Services: state on this host (kaywoz/home0ps#499) -------------------------------------
+# served   = a handler for the Service in `tailscale serve status --json` (.Services), local config only.
+# approved = the Service is defined (iac/tailscale-services) and approved for this host: control lists its IPs in
+#            `tailscale status --json` .Self.CapMap["service-host"] (tailcfg/nodecap ServiceHost; the CLI's own
+#            "approval from an admin is required" test). No request to the Service URL: no grant to own Services.
+ts_served()   { tailscale serve status --json 2>/dev/null | python3 -c 'import sys,json; print(" ".join((json.load(sys.stdin) or {}).get("Services") or {}))' 2>/dev/null || true; }
+ts_approved() { tailscale status --json 2>/dev/null | python3 -c '
+import sys,json; m={}
+for v in ((json.load(sys.stdin).get("Self") or {}).get("CapMap") or {}).get("service-host") or []: m.update(v or {})
+print(" ".join(k for k, ips in m.items() if ips))' 2>/dev/null || true; }
+svc_check() {   # svc_check name...: served and approved, waiting up to 60 s for approval (it follows --serve)
+  local n i=0 appr served miss
+  while :; do
+    appr=" $(ts_approved) "; miss=""
+    for n in "$@"; do case "$appr" in *" svc:$n "*) ;; *) miss="$miss svc:$n" ;; esac; done
+    [ -n "$miss" ] && [ "$i" -lt 12 ] || break
+    [ "$i" -eq 0 ] && note "not approved yet:$miss; waiting up to 60 s"
+    i=$((i + 1)); sleep 5
+  done
+  served=" $(ts_served) "
+  for n in "$@"; do
+    case "$served" in *" svc:$n "*) ok "svc:$n served on this host" ;; *) bad "svc:$n not served (bash $0 --serve)" ;; esac
+    case "$appr" in
+      *" svc:$n "*) ok "svc:$n defined and approved for this host" ;;
+      *) bad "svc:$n not approved for this host: not defined in iac/tailscale-services, not auto-approved for its tag, or served before it existed (bash $0 --serve)" ;;
+    esac
+  done
+}
+svc_serve() {   # svc_serve name target: off, then on, so the host advertises the Service again (MISTAKES.md 2026-12-03)
+  step "svc:$1 -> $2"
+  tailscale serve --service="svc:$1" --https=443 off >/dev/null 2>&1 || true   # not served yet: nothing to turn off
+  tailscale serve --service="svc:$1" --https=443 "$2" || bad "svc:$1 not served"
+}
+
 # ---- --serve ------------------------------------------------------------------------------
 serve() {
-  local s name port
-  for s in $SERVICES; do
-    name=${s%%:*}; port=${s##*:}
-    step "svc:$name -> 127.0.0.1:$port"
-    tailscale serve --service="svc:$name" --https=443 "127.0.0.1:$port"   # same form as the other Services in this repo
-  done
-  echo; tailscale serve status
+  local s
+  for s in $SERVICES; do svc_serve "${s%%:*}" "127.0.0.1:${s##*:}"; done
+  step "Tailscale Services"
+  svc_check $(for s in $SERVICES; do printf '%s ' "${s%%:*}"; done)
+  [ "$FAIL" -eq 0 ] || return 1
 }
 
 # ---- --verify -----------------------------------------------------------------------------
@@ -313,7 +345,7 @@ verify() {
     # a container Arcane just (re)created is "starting" until its first healthcheck passes: wait up to 3 min
     local i=0
     while :; do
-      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null || echo missing)
+      st=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$c" 2>/dev/null) || st=missing
       [ "$st" = "running starting" ] && [ "$i" -lt 36 ] || break
       i=$((i + 1)); sleep 5
     done
@@ -330,11 +362,8 @@ verify() {
   [ -z "$wide" ] && ok "all on 127.0.0.1" || bad "published beyond 127.0.0.1: $wide"
 
   step "Tailscale Services"
-  local s name status; status=$(tailscale serve status 2>/dev/null || true)
-  for s in $SERVICES; do
-    name=${s%%:*}
-    echo "$status" | grep -q "svc:$name" && ok "svc:$name served" || bad "svc:$name not served (bash $0 --serve)"
-  done
+  local s
+  svc_check $(for s in $SERVICES; do printf '%s ' "${s%%:*}"; done)
 
   step "Atuin registration"
   local env_file="$OUT_DIR/arcane.env"
@@ -347,6 +376,6 @@ verify() {
 
 case "$MODE" in
   apply|dry) prepare ;;
-  serve) serve ;;
+  serve) serve || exit 1 ;;
   verify) verify ;;
 esac

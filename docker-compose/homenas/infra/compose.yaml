@@ -1,75 +1,44 @@
 # Infra stack on the homenas (MOS). Design and migration: docker-compose/homenas/README.md.
 #
-# The services that serve other services: Arcane (Docker UI and git-sync deployer for the other stacks),
-# cloudflared, the read-only socket proxy and the Beszel agent. This stack itself stays a MOS stack (MOS
-# autostart), so Arcane comes back after a reboot and can then bring up the rest.
+# The services that serve other services: cloudflared, Pocket ID (OIDC for admin UIs), Tinyauth (forward-auth via
+# Pocket ID), the read-only socket proxy and the Beszel agent. An Arcane project (kaywoz, 2026-12-03): pull-only git
+# sync from main, so a merge deploys it, like apps and storage. Arcane itself is the MOS stack "arcane"
+# (docker-compose/homenas/arcane/): Arcane can't redeploy a project it runs in.
 # The proxy and the agent only feed the monitoring host, which isn't running now (kaywoz, 2026-11-18): both are
-# behind the profile `monitoring`, so `up` (and MOS autostart) start Arcane and cloudflared only. Enable the profile when
-# the monitoring host is back; their secret files are only needed then.
+# behind the profile `monitoring` (COMPOSE_PROFILES in the Arcane project's env), off by default; their secret
+# files are only needed then.
 # Baseline (kaywoz, 2026-11-17): Docker as MOS ships it (no userns-remap), each stack owns its networks,
 # admin UIs are served by the host's own tailscaled (`tailscale serve`, tag:storage) to 127.0.0.1 ports.
-# No Tailscale sidecars. Appdata and secret files are owned by the uid in `user:`. The stack needs MOS
-# autostart on: `restart:` alone doesn't bring it back.
-services:
-  # Arcane: the homenas's Docker UI and git-sync deployer (kaywoz/home0ps#352, kaywoz 2026-11-19). It manages
-  # only this host's Docker, so it gets the full socket (CLAUDE.md §8 exception, README E9): ≈ root here,
-  # like any compose deployer. Git sync pulls docker-compose/homenas/<stack>/compose.yaml from main, pull
-  # only, set up in its UI. UI only via svc:arcane (127.0.0.1:3552); own login with passkeys, OIDC later.
-  # Docs: getarcane.app/docs (installation, environment variables, projects, git sync); file-based secrets
-  # per backend/internal/config/config.go (`options:"file"` fields).
-  arcane:
-    image: ghcr.io/getarcaneapp/manager:latest
-    container_name: kr-ccp-arcane-0101
-    restart: unless-stopped
-    # No `user:`: the image starts as root to set up, then drops to PUID:PGID (docs). Not read_only and no
-    # cap_drop until the build shows what that setup needs (README "Unverified").
-    security_opt:
-      - no-new-privileges:true
-    cgroup: host                       # upstream's compose: container self-detection
-    stop_grace_period: 15s
-    pids_limit: 500
-    mem_limit: 512m
-    cpus: 1
-    environment:
-      ARCANE_APP_URL: https://arcane.${TAILNET}.ts.net
-      PUID: "2202"
-      PGID: "2202"
-      TZ: ${TZ}
-      ARCANE_ENCRYPTION_KEY_FILE: /run/secrets/arcane_encryption_key   # never ARCANE_ENCRYPTION_KEY: env is readable via the API
-      ARCANE_DEFAULT_ADMIN_PASSWORD_FILE: /run/secrets/arcane_admin_password
-      ARCANE_PROJECTS_DIRECTORY: ${APPDATA}/arcane/projects   # same path inside and outside (docs)
-      ARCANE_ANALYTICS_ENABLED: "false"
-      ARCANE_UPDATE_CHECK_ENABLED: "false"     # images stay on :latest (§8); Arcane's own update notices off
-    secrets:
-      - arcane_encryption_key
-      - arcane_admin_password
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock     # full socket: E9
-      - ${APPDATA}/arcane/data:/app/data              # database, git work dir; owned 2202
-      - ${APPDATA}/arcane/projects:${APPDATA}/arcane/projects   # git-synced stacks; Docker's own files: disk path
-    ports:
-      - "127.0.0.1:3552:3552"          # svc:arcane
-    networks:
-      - proxy-arcane                   # egress: git pulls from GitHub, image pulls, Trivy database
-    healthcheck:
-      test: ["CMD", "./arcane", "health", "--timeout", "2s"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+# No Tailscale sidecars. Appdata and secret files are owned by the uid in `user:`. Arcane projects come back
+# after a reboot through `restart: unless-stopped` (README, Restarts).
 
+# Shared settings (YAML anchors). x-hardened: restart, cap_drop ALL, no-new-privileges and log rotation
+# for every standard service (README "Container standard"); services with a register exception keep their
+# own lines and take x-logging only. Rotation lives here because MOS keeps no Docker daemon config
+# (archive/config-files/mos/docker-userns.sh).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
+services:
   # cloudflared: the Cloudflare Tunnel for user-facing apps (second access plane, CLAUDE.md §8). Outbound
   # only. Token as a file. Ingress rules are kept in Cloudflare (remotely managed tunnel). A public app is
   # reached by cloudflared joining that app's proxy-<app> network (README I-Q2); no app is public yet (I-Q3).
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: kr-ccp-cloudflared-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2201:2201"                  # image is distroless nonroot, no entrypoint script: any uid works
     read_only: true                    # no writable path documented; to verify at build
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 100
     mem_limit: 128m
     cpus: 0.5
@@ -87,6 +56,98 @@ services:
     networks:
       - cloudflared                    # plain bridge: egress only, no ports
 
+  # Pocket ID: the one OIDC provider for home0ps admin UIs, passkeys only (kaywoz/home0ps#487, kaywoz
+  # 2026-12-03). Tier 0 beside Arcane: whoever controls it signs in to every app that trusts it. UI only via
+  # svc:pocket-id (127.0.0.1:1411). Self-signup stays off (its default); the first admin is created at /setup.
+  # Source: github.com/pocket-id/pocket-id v2.19.3 (docker/Dockerfile-prebuilt, scripts/docker/entrypoint.sh:
+  # a non-root start skips the PUID/PGID setup; backend/internal/common/env_config.go: ENCRYPTION_KEY has
+  # options:"file", so ENCRYPTION_KEY_FILE works).
+  pocketid:
+    image: ghcr.io/pocket-id/pocket-id:latest
+    container_name: kr-ccp-pocketid-0101
+    <<: *hardened
+    user: "2203:2203"
+    read_only: true                    # writes only /app/data; to verify at build
+    tmpfs:
+      - /tmp
+    pids_limit: 100
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      APP_URL: https://pocket-id.${TAILNET}.ts.net    # the issuer; INTERNAL_APP_URL unset, so discovery stays tailnet-wide
+      ENCRYPTION_KEY_FILE: /run/secrets/pocketid_encryption_key   # never ENCRYPTION_KEY: Arcane shows container env
+      ANALYTICS_DISABLED: "true"
+      VERSION_CHECK_DISABLED: "true"   # images stay on :latest (§8)
+    secrets:
+      - pocketid_encryption_key
+    volumes:
+      - ${APPDATA}/pocketid/data:/app/data    # SQLite database, uploads; owned 2203
+    ports:
+      - "127.0.0.1:1411:1411"          # svc:pocket-id
+    networks:
+      - proxy-pocketid
+      - pocketid-backchannel
+    healthcheck:
+      test: ["CMD", "/app/pocket-id", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Tinyauth: forward-auth for apps with no or weak login (kaywoz/home0ps#489). Sign-in only via Pocket ID as a
+  # generic OAuth provider (confidential client restricted to the admins group in Pocket ID); no local users,
+  # so the local login is gone (app_bootstrap.go lists "Local" only when users exist). No label provider and
+  # no socket: access rules come from env, deny by default, one app per later PR. UI only via svc:tinyauth.
+  # The browser goes to Pocket ID on its tailnet name; token and userinfo calls go straight to the container
+  # over pocketid-backchannel (Tinyauth checks no ID token, oauth_service.go), so no tailnet hairpin or grant.
+  # Cookie on <tailnet>.ts.net (GetCookieDomain): spans every Service in the tailnet, accepted (kaywoz 2026-12-03).
+  # Source: github.com/tinyauthapp/tinyauth v5.2.0 (.env.example, Dockerfile, internal/), docs guides/pocket-id.
+  tinyauth:
+    image: ghcr.io/tinyauthapp/tinyauth:latest
+    container_name: kr-ccp-tinyauth-0101
+    <<: *hardened
+    user: "2204:2204"                  # the image has no USER (runs as root by default); no entrypoint script
+    read_only: true                    # writes only /data; to verify at build
+    tmpfs:
+      - /tmp
+    pids_limit: 50
+    mem_limit: 128m
+    cpus: 0.25
+    environment:
+      TINYAUTH_APPURL: https://tinyauth.${TAILNET}.ts.net
+      TINYAUTH_LABELPROVIDER: none
+      TINYAUTH_ANALYTICS_ENABLED: "false"
+      TINYAUTH_AUTH_SECURECOOKIE: "true"
+      TINYAUTH_AUTH_ACLS_POLICY: deny  # an app not listed here is refused; group checks are per app
+      TINYAUTH_LOG_STREAMS_AUDIT_ENABLED: "true"
+      TINYAUTH_OAUTH_AUTOREDIRECT: pocketid
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_NAME: Pocket ID
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTID: ${TINYAUTH_CLIENT_ID}
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLIENTSECRETFILE: /run/secrets/tinyauth_client_secret
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_WHITELISTFILE: /run/secrets/tinyauth_oauth_whitelist   # emails allowed to sign in; empty = nobody (policy deny)
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_AUTHURL: https://pocket-id.${TAILNET}.ts.net/authorize
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_TOKENURL: http://kr-ccp-pocketid-0101:1411/api/oidc/token
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_USERINFOURL: http://kr-ccp-pocketid-0101:1411/api/oidc/userinfo
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_REDIRECTURL: https://tinyauth.${TAILNET}.ts.net/api/oauth/callback/pocketid
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_SCOPES: openid email profile groups
+      TINYAUTH_OAUTH_PROVIDERS_POCKETID_CLAIMS_GROUPS: groups
+    secrets:
+      - tinyauth_client_secret
+      - tinyauth_oauth_whitelist
+    volumes:
+      - ${APPDATA}/tinyauth/data:/data         # sessions database; owned 2204
+    ports:
+      - "127.0.0.1:3003:3000"          # svc:tinyauth; host 3000 is HedgeDoc's
+    networks:
+      - proxy-tinyauth                 # forward-auth callers join this later
+      - pocketid-backchannel
+    healthcheck:
+      test: ["CMD", "tinyauth", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   # Read-only Docker API for Dozzle (monitoring host) and the Beszel agent. One Docker daemon serves all
   # stacks, so one proxy sees every container. Never host networking: the proxy would listen on every
   # interface. `tailscale serve --tcp=2375 tcp://127.0.0.1:2375` on the host; only tag:monitoring may reach
@@ -96,6 +157,7 @@ services:
     image: tecnativa/docker-socket-proxy:latest
     container_name: kr-ccp-socketproxy-0101
     restart: unless-stopped
+    logging: *logging
     read_only: true
     tmpfs:
       - /run
@@ -128,13 +190,10 @@ services:
     profiles: [monitoring]             # off until the monitoring host is back (kaywoz, 2026-11-18)
     image: henrygd/beszel-agent:latest
     container_name: kr-ccp-beszelagent-0101
-    restart: unless-stopped
+    <<: *hardened
     network_mode: host
     user: "65534:65534"
     read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 50
     mem_limit: 128m
     cpus: 0.25
@@ -156,18 +215,25 @@ services:
       retries: 3
 
 networks:
-  proxy-arcane:
-    name: proxy-arcane
   cloudflared:
     name: cloudflared
+  proxy-pocketid:
+    name: proxy-pocketid
+  proxy-tinyauth:
+    name: proxy-tinyauth
+  pocketid-backchannel:                # Tinyauth -> Pocket ID token and userinfo calls only
+    name: pocketid-backchannel
+    internal: true
   socketproxy:
     name: socketproxy
 
 secrets:
-  arcane_encryption_key:
-    file: ${APPDATA}/arcane/secrets/encryption_key   # openssl rand -hex 32 with a hex: prefix; 600, owned 2202
-  arcane_admin_password:
-    file: ${APPDATA}/arcane/secrets/admin_password   # the first login; change it in the UI; 600, owned 2202
+  pocketid_encryption_key:
+    file: ${APPDATA}/pocketid/secrets/encryption_key   # openssl rand -base64 32; 600, owned 2203
+  tinyauth_client_secret:
+    file: ${APPDATA}/tinyauth/secrets/client_secret    # Pocket ID's client secret, read -s; 600, owned 2204
+  tinyauth_oauth_whitelist:
+    file: ${APPDATA}/tinyauth/secrets/oauth_whitelist  # one email per line (PII: host only, never git); 600, owned 2204
   cf_tunnel_token:
     file: ${APPDATA}/cloudflared/token         # from the Cloudflare dashboard; 600, owned 2201
   beszel_key:

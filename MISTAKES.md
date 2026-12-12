@@ -439,3 +439,100 @@ These archived entries are fully covered by the section named; no extra rule:
 - **Root cause:** the handed-over step followed a restart, but `--verify` read container health once (repeat of the 2026-11-30 checklist rule: every verify step that can follow a (re)start polls).
 - **Fix applied:** `--verify` waits up to 3 minutes while a container is `running starting`.
 - **Rule going forward:** checklist rule already covers it; when a step runs a verify after a restart, check that verify's code polls before handing the step over.
+
+### 2026-12-03 — mos (verify passed env checks on missing containers)
+
+- **Trigger:** wrong result on the host
+- **What happened:** `infra-stack.sh --verify` ran before the Arcane project "infra" existed. Its "secret not set as env" and "no local users" checks read an empty env and reported `ok`; missing containers also printed their status on a broken second line (`docker inspect … || echo missing` appends after inspect's empty output).
+- **Root cause:** negative checks ("X is not set") were written without first checking that the thing they inspect exists; the sandbox tests covered rendering only, not verify against absent containers.
+- **Fix applied:** env checks run only when the container exists, else one FAIL; `st=$(…) || st=missing` in every stack script (kaywoz/home0ps#496).
+- **Rule going forward:** every negative check in a verify step first asserts its subject exists (container, file, unit); test verify once against a host where the subject is missing.
+
+### 2026-12-03 — tailscale (Services served before they existed)
+
+- **Trigger:** wrong result on the host
+- **What happened:** `infra-stack.sh --serve` ran before the PR defining `svc:pocket-id` and `svc:tinyauth` merged. After the merge, a second `--serve` printed "approval from an admin is required", the console showed both Services as not served, and `--verify` still printed `ok … served` (it reads the local serve config only). Turning each serve off and on again made the host advertise them, and auto-approval then worked.
+- **Root cause:** the step order allowed `--serve` before deploy; re-running `tailscale serve` with an unchanged config didn't re-advertise (observed, not checked in Tailscale's source), and verify had no check of the control-plane state.
+- **Fix applied:** host re-advertised with `serve … off` then `serve …` per Service; script fix tracked in kaywoz/home0ps#499.
+- **Rule going forward:** a host step that serves a new Tailscale Service runs only after its Services deploy has succeeded on `main` (check the run first); a Service served earlier is turned off and on again.
+
+### 2026-12-03 — mos (Tinyauth admitted nobody)
+
+- **Trigger:** wrong result on the host
+- **What happened:** the first Tinyauth sign-in via Pocket ID ended on "not authorized to login". The infra stack sets `TINYAUTH_AUTH_ACLS_POLICY: deny` and no OAuth whitelist; in Tinyauth v5.2.0 an empty whitelist is "abstain", which the deny policy turns into deny for every user.
+- **Root cause:** the deny policy was chosen for per-app rules without reading every check it applies to (`auth_service.go` `IsEmailWhitelisted`); `--verify` checked env and the back-channel but not that anyone could sign in.
+- **Fix applied:** a whitelist file (host only, PII) mounted as `…WHITELISTFILE`, written by `infra-stack.sh --whitelist`, checked by `--verify`.
+- **Rule going forward:** before setting a default-deny policy, grep the app's source for every check routed through it and list what each needs to allow the first user; verify covers it.
+
+### 2026-12-03 — git (branched from a stale `origin/main`)
+
+- **Trigger:** wrong assumption
+- **What happened:** the first Homelable Services branch was created from `origin/main` without fetching it. The local ref was several merges behind the checkout, so the pushed branch would have reverted the infra-stack split and the Pocket ID / Tinyauth Services. Caught before any PR; the commit was rebased and pushed under a new name, and the stale branch was deleted.
+- **Root cause:** the cloud checkout was a detached HEAD newer than its `origin/main` ref; I trusted the ref without `git fetch`.
+- **Fix applied:** rebased onto a fetched `origin/main`; every later branch was created after `git fetch origin main`.
+- **Rule going forward:** create a PR branch only right after `git fetch origin main` in the same command, and check `git diff origin/main --stat` lists only the intended files before the first push.
+
+### 2026-12-03 — chat (host step without the checkout path)
+
+- **Trigger:** command failed on the host
+- **What happened:** the `gatus-sync.sh --setup` step was labelled "home0ps checkout" but started with `git switch main` and no `cd`; run from the home folder it failed with `not a git repository`.
+- **Root cause:** labelled the step with a location instead of finding the checkout in the command (repeat of 2026-11-23 "guessed checkout path": the path never came from the host).
+- **Fix applied:** a one-liner that finds the checkout on the host first, then runs the step inside it.
+- **Rule going forward:** a step that runs from a checkout finds it in the same command (`find … -name home0ps` with a `.git` test) or reuses a path that already worked in the session; a location label alone is not a path.
+
+### 2026-12-03 — monitoring (gatus-sync --verify failed right after --setup)
+
+- **Trigger:** wrong result on the host
+- **What happened:** `gatus-sync.sh --setup` ran its first sync as a plain function call; `--verify` checks the systemd service's last run, so it reported `the timer hasn't run yet` although the sync had worked.
+- **Root cause:** the local test faked `tailscale` but not systemd, so `--setup` → `--verify` was never run as a pair.
+- **Fix applied:** `--setup` starts the service for the first run (PR 513).
+- **Rule going forward:** a script whose `--verify` reads state written by another path (a systemd run, a timer) has its setup produce that state through the same path; test setup followed by verify in one run.
+
+### 2026-12-03 — monitoring (monitoring host missing from its own ICMP checks)
+
+- **Trigger:** wrong result on the host
+- **What happened:** the hardware checks read only `Peer` from `tailscale status --json`; the monitoring host itself is under `Self`, so it got no ping check.
+- **Root cause:** built the test fixture from memory of the JSON (a `Peer` map only) instead of from a real status output.
+- **Fix applied:** `Self` joins the ICMP targets (PR 515).
+- **Rule going forward:** fixtures for a tool's JSON are taken from that tool's real output or its source struct (`ipnstate.Status`), not written from memory.
+
+### 2026-12-03 — monitoring (Gatus ICMP blocked in the hardened container)
+
+- **Trigger:** wrong result on the host
+- **What happened:** ICMP checks shipped (PR 513) after a local test that pinged from a non-root, no-capability Gatus container; on the monitoring host every ping failed at socket open (`duration=0s`).
+- **Root cause:** the local Docker had no `userns-remap` and its own sysctl defaults; the difference was named as untested but the checks still shipped without a setting that makes them work either way.
+- **Fix applied:** `net.ipv4.ping_group_range` set on the Gatus service (PR 516).
+- **Rule going forward:** a container feature that depends on a kernel default (sysctls, ping sockets, ports below 1024) is set explicitly in compose when the host differs from the test setup (`userns-remap`, rootless), not left to the default.
+
+### 2026-12-03 — workflows (badge heartbeat failed silently)
+
+- **Trigger:** wrong result, found on the first run of `publish-badges.yml` with its Healthchecks.io secret
+- **What happened:** both pings failed after curl's retries and the run stayed green; the log said only "no answer", so neither the cause nor a wrong secret form showed.
+- **Root cause:** the secret held the tailnet Healthchecks URL: the chat said "healthchecks.io" without saying it meant the hosted service, not the tailnet instance. The 2026-11-30 rule (check a secret's form before first use) wasn't applied, and stderr was hidden with nothing safe logged in its place.
+- **Fix applied:** the workflow requires an `https://hc-ping.com/` URL and logs curl's exit code and HTTP status as a warning, never the URL.
+- **Rule going forward:** say "hosted healthchecks.io" or "tailnet Healthchecks", never just "Healthchecks"; a hidden error is replaced by a safe one (exit code, HTTP status, form check) as a `::warning::`.
+
+### 2026-12-04 — chat (cron lines handed over as a UI step)
+
+- **Trigger:** misunderstanding corrected by kaywoz ("always provide me with direct cli edits for cron, regardless of if it's managed by something else like MOS")
+- **What happened:** the Kopia host steps gave the two cron lines as "add these in the MOS UI cron jobs section", a UI step, while every other step was a one-liner. Where MOS stores those jobs was never looked up, so no CLI edit could be written.
+- **Root cause:** treated "MOS manages cron" as a reason for a click path, against §9 (a click path only where no CLI or API exists), without checking whether a CLI path exists.
+- **Fix applied:** CLAUDE.md §9 rule below; for the homenas, the file MOS keeps its cron jobs in is found on the host first, then edited by a one-liner.
+- **Rule going forward:** CLAUDE.md §9 chat: cron changes are a CLI one-liner that edits the persistent store (and the live crontab), on every host, whatever manages cron there.
+
+
+### 2026-12-04 — chat (MOS cron store handed back as a discovery step)
+
+- **Trigger:** second correction by kaywoz on the same point ("you know that we can edit the cron files correctly and directly in mos").
+- **What happened:** after the first correction, the reply still gave a "find the file first" step instead of an edit. Repo history (`git log -S`), the MOS docs and the session memory were then searched: the only path on record is the live crontab `/var/spool/cron/crontabs/root` (`archive/config-files/mos/bootstrap-docker-userns.sh`); the MOS persistent store is not recorded anywhere in git.
+- **Root cause:** the store's path was verified on the host once but never written into the repo, so each session has to rediscover it.
+- **Fix applied:** the store is `/boot/config/system/cron.json` (read from `mos-nas/mos-rootfs` `mos-cron_update` and `mos-api` `cron.service.js`); its path is now in the MOS script headers and CLAUDE.md §9.
+- **Rule going forward:** when a host path is verified, record it in the script header or the host's `security/` doc in the same change, so the next session reads it instead of asking.
+
+### 2026-12-05 — workflows (badge heartbeat assumed hourly runs)
+
+- **Trigger:** something broke after merge — the hosted healthchecks.io check for `publish-badges.yml` kept reporting missed pings
+- **What happened:** the workflow and its heartbeat were designed for an hourly `schedule`; GitHub started 4 scheduled runs in about 25 hours, with gaps up to 9.5 h, so the 1 h check alerted although every run succeeded.
+- **Root cause:** treated a GitHub Actions `schedule` as a reliable clock; GitHub's docs say scheduled runs can be delayed or dropped under load.
+- **Fix applied:** the check runs on cron `37 * * * *` with 12 h grace; README and `security/monitoring.md` no longer promise hourly runs.
+- **Rule going forward:** a heartbeat on a GitHub Actions `schedule` gets a grace of hours, not one interval; anything that needs a firm cadence is started from outside GitHub.

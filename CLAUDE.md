@@ -239,11 +239,13 @@ change explicitly if one no longer fits.
   manage, UI only via their Tailscale Service with own auth (prefer
   OIDC + MFA), one grant per flow, logged, own security-summary entry.
 - **Arcane on the homenas** (kaywoz, 2026-11-19, kaywoz/home0ps#352):
-  the homenas's Docker UI and git-sync deployer, in the infra stack, with
+  the homenas's Docker UI and git-sync deployer, alone in the MOS stack
+  `arcane` (kaywoz, 2026-12-03; it can't git-deploy a stack it runs in), with
   the **full local socket** (≈ root on the box, accepted). It manages
   **only the homenas**: no Arcane agents on other hosts. Git sync is
   pull-only from `main`, no webhook. The MOS UI stays the hardware portal
-  and runs the infra stack itself. Tier 0: UI only via its Tailscale
+  and runs the `arcane` stack itself; Arcane deploys every other homenas
+  stack, infra included. Tier 0: UI only via its Tailscale
   Service, own auth (prefer OIDC + MFA), logged, own security-summary
   entry.
 - **Names:** [`NAMING.md`](NAMING.md) — physical hardware gets a `-y`
@@ -281,6 +283,9 @@ change explicitly if one no longer fits.
   `<appdata>/home0ps/`. On Ubuntu/Debian hosts and VMs (kaywoz,
   2026-11-26): `/etc/home0ps/<script>.conf` (root, 600) and
   `/var/lib/home0ps/<script>/`; systemd units `home0ps-<script>.*`.
+  Cron on the homenas (kaywoz, 2026-12-04): changed by a CLI one-liner even
+  though the MOS UI manages cron. MOS store:
+  `/boot/config/system/cron.json`, applied by `/usr/local/bin/mos-cron_update`.
   Tailnet URLs and live logs (kaywoz, 2026-11-29, kaywoz/home0ps#449):
   host scripts derive tailnet URLs at run time from the node's MagicDNS
   suffix (`tailscale status --json`), e.g. `https://healthchecks.<suffix>`;
@@ -304,7 +309,11 @@ change explicitly if one no longer fits.
   with an ACL test.
   **Exception — the monitoring host's own backup** (kaywoz, 2026-11-26):
   it may write to `svc:kopia` on the homenas, append-only (Kopia ACL: no
-  delete), its own snapshots only. Its only write flow outward.
+  delete), its own snapshots only.
+  **Exception — Homelable's docs sync** (kaywoz, 2026-12-12): Homelable
+  pushes its own docs to the `kaywoz/home0ps-homelable-docs` repository
+  over SSH with a deploy key for that repository only. These two are its
+  only write flows outward.
 - **Logs:** journald everywhere (Docker `journald` driver), persistent and
   sealed, kept on each host (`config-files/logging/`). No off-box shipping
   today; kaywoz/home0ps#180 is the planned design.
@@ -316,13 +325,18 @@ change explicitly if one no longer fits.
 
 ## 9. Writing style
 
+Shared with kaywoz's other repos: synced from
+[`kaywoz/.github`](https://github.com/kaywoz/.github/blob/main/claude/writing-style.md)
+`claude/writing-style.md`; edit it there, not here. Host labels follow §8.
+
+<!-- shared:writing-style begin (synced from kaywoz/.github, edit it there) -->
 ### Chat replies
 
 kaywoz, 2026-11-23. Applies to every reply, all projects:
 
 - Act as a senior software architect: efficiency and clarity first.
 - Complete, optimised code or solution first; commands carry a host label
-  (§8 conventions).
+  (the repo's own conventions).
 - Then **Expect:** the expected output and what decides the next step.
 - Explanations minimal: edge cases, time complexity (Big O), required
   dependencies only.
@@ -343,6 +357,9 @@ Added kaywoz, 2026-11-27:
 - A step that changes a host or service is a copy-paste one-liner, never
   "put X in file Y": secrets read with `read -s`, hostnames and paths
   found at run time. A click path only where no CLI or API exists.
+- Cron changes are always a CLI one-liner (kaywoz, 2026-12-04), also where
+  a platform manages cron: edit its persistent store and the live crontab,
+  idempotent, then print the active lines.
 - Negative findings ("nothing else needed changing") get one line, not a
   list.
 - Bold marks section labels only, not the start of every bullet.
@@ -364,6 +381,7 @@ kaywoz, 2026-11-27. The reader is kaywoz on mobile, or months later.
   closing line (`Secrets: none · Assumptions: none`).
 - Budget: PR body at most 25 lines, issue at most 15, bullet at most 2
   lines. Over budget: cut content, not words.
+<!-- shared:writing-style end -->
 
 ## 10. Work units (sessions)
 
@@ -379,6 +397,7 @@ number of PRs. Each PR still covers one area (§5).
 | UniFi | home0ps | `config-files/unifi` |
 | Tailscale | home0ps | `iac/tailscale`, `iac/tailscale-services` |
 | Monitoring | home0ps | `docker-compose/monitoring`, `security/monitoring.md` |
+| Repo setup | home0ps, .github | `CLAUDE.md`, `.claude/`, `MISTAKES.md` |
 | Planning | none | none |
 
 Work outside the table: ask which unit it belongs to, or whether it is a
@@ -397,3 +416,9 @@ new one; add new units here.
 - **Close-out**, before leaving a session: everything pushed; PRs open or
   merged; `MISTAKES.md` entry for any correction; open follow-ups filed as
   issues (not left in chat); deferred ideas parked in an issue.
+- **Skill suggestion** (kaywoz, 2026-12-07): when a session's task has
+  succeeded (PR merged, or kaywoz confirmed it works on the host), suggest
+  turning its workflow into a skill under **Decide**: name, one line on
+  what it covers, path (`.claude/skills/<name>/SKILL.md`). If an existing
+  skill covers it, suggest updating that one. Build it only once kaywoz
+  OKs it (§6). No suggestion after a failed or abandoned task.

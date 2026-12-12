@@ -1,0 +1,58 @@
+# Gatus checks generated from git by gatus-render.py; the monitoring host renders them into
+# gatus/config/services.yaml (gatus-sync.sh, every 15 min, from main). Inputs, all from git:
+#   tailnet: every Tailscale Service in iac/tailscale-services/ that tag:monitoring has a tcp:443
+#            grant to in iac/tailscale/policy.hujson -> https://<name>.<MagicDNS suffix>
+#   hardware: on the host only, every tagged tailnet peer (plus [hardware] hosts) that a tag:monitoring
+#            grant with icmp:* covers -> icmp://<its 100.x address>; names stay on the host
+#   public:  records in iac/cloudflare/records_<zone>.tf for the zones below. Proxied A/AAAA/CNAME
+#            -> https://<name>.<zone>; MX -> DNS lookup. Names with a "_" label are skipped.
+# Every service and every other A/AAAA/CNAME record must be checked or listed under [skip] with a
+# reason: CI (check-gatus.yml) fails otherwise. A grant wins over a skip entry.
+# Every check alerts to Slack (gatus/config/alerting.yaml, host-local).
+
+[tailnet]
+interval = "2m"
+# MagicDNS answers *.ts.net; the container's resolver may not.
+dns-resolver = "udp://100.100.100.100:53"
+conditions = ["[STATUS] < 500", "[CERTIFICATE_EXPIRATION] > 168h"]
+
+[hardware]
+interval = "2m"
+hosts = ["macmini"]          # untagged peers to ping, by alias in the policy's hosts list
+skip-tags = ["tag:test"]     # tagged peers not to ping
+
+[public]
+zones = ["krypi.net"]
+interval = "5m"
+conditions = ["[STATUS] == 200", "[CERTIFICATE_EXPIRATION] > 168h"]
+nameserver = "1.1.1.1"   # MX checks ask a public resolver: what the internet sees
+
+# Per-check changes, keyed by service (svc:<name>) or record (<name>.<zone>). Keys: url-path, conditions.
+[override."mta-sts.krypi.net"]
+url-path = "/.well-known/mta-sts.txt"   # mail policy file; the host has nothing at /
+
+[skip]
+"svc:arcane" = "no tag:monitoring grant yet; checked once the Tailscale grant lands (kaywoz, 2026-12-03)"
+"svc:homelable-mcp" = "MCP endpoint of Homelable: same container as svc:homelable, needs an API key"
+"39580102.krypi.net" = "SendGrid domain verification, not a web service"
+"em1932.krypi.net" = "SendGrid sender authentication, not a web service"
+"url1230.krypi.net" = "SendGrid link branding, not a web service"
+"ghpages.krypi.net" = "meta: GitHub Pages helper name, not a site of its own (kaywoz, 2026-12-03)"
+"kaywoz.krypi.net" = "meta: GitHub Pages helper name, not a site of its own (kaywoz, 2026-12-03)"
+
+# Every alert goes to Slack (one channel: the webhook in the host-local alerting.yaml); a check that stays
+# down reminds again after this long.
+[alerts]
+reminder = "6h"
+
+# Maintenance windows: no alerts while a planned job stops services. Times are in the monitoring host's
+# own time zone (gatus-sync.sh reads it at run time); keep both hosts on the same zone. Keys as in [skip]
+# (svc:<name>, <name>.<zone>), or whole groups with groups = ["..."].
+[[maintenance]]
+name = "homenas backup"   # config-files/mos/kopia-backup.sh, cron 0 3 * * *: stops the apps and media stacks,
+                          # Time Machine, RustFS, Pocket ID and Tinyauth for the appdata snapshot
+start = "03:00"
+duration = "1h"
+checks = ["svc:archivebox", "svc:archivewarrior", "svc:atuin", "svc:cannoncommander", "svc:filestash",
+          "svc:hedgedoc", "svc:immich", "svc:paperless", "svc:rackpeek", "svc:jellyfin", "svc:komga",
+          "svc:rustfs", "svc:s3", "svc:pocket-id", "svc:tinyauth"]
