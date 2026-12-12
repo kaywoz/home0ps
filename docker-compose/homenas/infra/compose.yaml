@@ -67,9 +67,10 @@ services:
     container_name: kr-ccp-pocketid-0101
     <<: *hardened
     user: "2203:2203"
-    read_only: true                    # writes only /app/data; to verify at build
+    read_only: true                    # writes /app/data, plus /app/cache below
     tmpfs:
       - /tmp
+      - /app/cache:size=128m,uid=2203,gid=2203,mode=0700,exec   # 3.x stores and runs its major-version upgrade tool here
     pids_limit: 100
     mem_limit: 256m
     cpus: 0.5
