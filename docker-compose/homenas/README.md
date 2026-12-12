@@ -78,9 +78,9 @@ What each dropped layer would have bought, and why it went:
 
 **Deploy procedure:**
 1. Put the secret files and data folders on the pool, owned by each service's uid (tables per stack).
-2. **arcane** is a MOS stack: paste `compose.yaml` and `.env` in the MOS UI, **autostart on**. **infra, media, apps and storage** go through **Arcane** (kaywoz, 2026-11-19): one project per stack, a pull-only git sync of `docker-compose/homenas/<stack>/compose.yaml` from `main`, the stack's `.env` values in the Arcane project. The host script per stack (`config-files/mos/<stack>-stack.sh`) prepares folders, secrets and the `.env` values first.
+2. **arcane** is a MOS stack: paste `compose.yaml` and `.env` in the MOS UI, **autostart on**. **infra, media, apps and storage** go through **Arcane** (kaywoz, 2026-11-19): one project per stack, a pull-only git sync of `docker-compose/homenas/<stack>/compose.yaml` from `main`, the stack's `.env` values in the Arcane project. Each project lives in `${APPDATA}/arcane/projects/<stack>/`, which is also its compose working directory, so relative paths and `env_file` resolve there (2026-12-12). The host script per stack (`config-files/mos/<stack>-stack.sh`) prepares folders, secrets and the `.env` values first.
 3. Add the host's `tailscale serve --service=…` lines for the stack's Services.
-4. Later changes: merge to `main`; Arcane's sync picks them up for its stacks. The arcane stack is edited in the MOS UI (MOS keeps two copies of each MOS stack, the boot stick's and appdata's `compose_<stack>/`; an edit on disk leaves the stick copy stale). The repo's file stays the source of truth; what runs is checked against it with a `diff` (CLAUDE.md §2).
+4. Later changes: merge to `main`; Arcane's sync picks them up for its stacks within 15 min (its sync interval, kaywoz, 2026-12-12), or redeploy the project in Arcane at once. The MOS UI lists **arcane** as a stack and the containers Arcane deployed as plain containers, which it can also start and stop. The arcane stack is edited in the MOS UI (MOS keeps two copies of each MOS stack, the boot stick's and appdata's `compose_<stack>/`; an edit on disk leaves the stick copy stale). The repo's file stays the source of truth; what runs is checked against it with a `diff` (CLAUDE.md §2).
 
 **Restarts:** MOS stacks come back through **MOS autostart**. **Arcane projects with `restart: unless-stopped` come back too** (reboot test, 2026-11-19: a throwaway Arcane project with `unless-stopped` was up again after the reboot, next to the infra stack), so the stack files keep `unless-stopped`. Start and restart Docker **only from the MOS UI** (or a reboot): a restart of the init script by hand doesn't bring the stacks back, and Docker isn't guaranteed to come up on MOS's data-root mount (2026-11-17: it ran on RAM after a manual restart).
 
@@ -148,7 +148,7 @@ Two stacks since 2026-12-03 (kaywoz): **arcane** is the MOS stack with Arcane al
 
 | Service | Deviation | Why |
 |---|---|---|
-| Arcane | **E9:** full Docker socket; starts as root and drops to `PUID`/`PGID` 2202 (no `user:`); not `read_only`, no `cap_drop` until the build shows what its setup needs; `cgroup: host` | a deployer needs to create containers (≈ root on the box, like MOS's own UI); the start-as-root setup and `cgroup: host` are upstream's documented way (getarcane.app installation docs) |
+| Arcane | **E9:** full Docker socket; starts as root and drops to `PUID`/`PGID` 2202 (no `user:`); not `read_only`, no `cap_drop`: it runs with Docker's default capabilities and logs no permission errors (2026-12-12), a narrower set is untested; `cgroup: host` | a deployer needs to create containers (≈ root on the box, like MOS's own UI); the start-as-root setup and `cgroup: host` are upstream's documented way (getarcane.app installation docs) |
 | cloudflared | metrics pinned to `127.0.0.1:20241` | container builds otherwise bind `0.0.0.0` |
 | Tinyauth | token and userinfo URLs on the container name over `pocketid-backchannel` (`internal: true`); only the browser's authorize URL uses the tailnet name | Tinyauth checks no ID token (v5.2.0 `oauth_service.go`), so the back-channel needs no tailnet hairpin or grant. Pocket ID's `INTERNAL_APP_URL` stays unset so its discovery document stays usable from other hosts |
 | Tinyauth | lint suppression CL-0020 (**E11**) | its keys `…CLIENTSECRETFILE` and `…TOKENURL` miss the linter's `_FILE`/`_URL` exemptions; the values are a file path and a URL |
@@ -314,7 +314,7 @@ Not in these files; each closed before the stacks hold real data:
 
 ## Unverified (checked at build)
 
-- **Arcane** (#352 tests): whether its setup needs capabilities beyond the defaults (then `cap_drop` with the needed ones added back); default sync interval; whether a pull sync removes containers of a deleted service; how the MOS UI shows stacks Arcane deployed. (The reboot question is answered: they come back with `unless-stopped`, see Restarts.)
+- **Arcane:** whether it runs with fewer than Docker's default capabilities, and whether a pull sync removes the container of a service deleted from git (not tested, kaywoz 2026-12-12: not needed). Answered in #352: sync interval, project folders, how the MOS UI shows the stacks, reboots (see Restarts).
 
 - **Pocket ID, Tinyauth** (#489): `read_only`, uids 2203/2204, limits and the back-channel reach verified on the host (`infra-stack.sh --verify`, 2026-12-03). First sign-in (token exchange over the back-channel) works, 2026-12-03. Open: the `groups` claim reaching Tinyauth's per-app group check; `svc:tinyauth` behind Caddy forward-auth (later PRs).
 - `read_only` for cloudflared, paperless-ngx, CannonCommander, Kopia, RustFS, HedgeDoc, Filestash and the Immich containers. **Where it fails, drop it** and note it in the stack's table.
