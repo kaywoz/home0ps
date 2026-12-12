@@ -16,18 +16,34 @@
 # Scrutiny: collector only (kaywoz, 2026-11-17, replaces the native collector in #103). Not started by `up`
 # (profile `cron`): a MOS UI cron job runs it once a day and it exits. The hub (UI, database) is on the
 # monitoring host.
+
+# Shared settings (YAML anchors). x-hardened: restart, cap_drop ALL, no-new-privileges and log rotation
+# for every standard service (README "Container standard"); services with a register exception keep their
+# own lines and take x-logging only. Rotation lives here because MOS keeps no Docker daemon config
+# (archive/config-files/mos/docker-userns.sh).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
 services:
   # Kopia repository server: backups from the other machines (#43). Repository on the pool. TLS with its own
   # certificate (the repository server's gRPC needs TLS); served as svc:kopia with https+insecure.
   kopia:
     image: kopia/kopia:latest
     container_name: kr-ccp-kopia-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2301:2301"                  # no USER and no entrypoint script in the image (to verify at build)
     read_only: true                    # not documented upstream; to verify at build
-    cap_drop: [ALL]                    # no FUSE/SYS_ADMIN: those are only for `kopia mount`
-    security_opt:
-      - no-new-privileges:true
+    # cap_drop ALL (x-hardened): no FUSE/SYS_ADMIN: those are only for `kopia mount`
     tmpfs:
       - /tmp:size=256m
     pids_limit: 300
@@ -68,8 +84,7 @@ services:
     image: mbentley/timemachine:smb
     container_name: kr-ccp-timemachine-0101
     hostname: timemachine              # the name avahi advertises and Finder shows (default: the container ID)
-    restart: unless-stopped
-    cap_drop: [ALL]
+    <<: *hardened
     cap_add:                           # from the entrypoint; each to be confirmed one at a time at build
       - CHOWN                          # user setup, chown of the share
       - DAC_OVERRIDE
@@ -77,8 +92,6 @@ services:
       - SETUID                         # smbd switches to the share user per connection
       - SETGID
       - NET_BIND_SERVICE               # 445
-    security_opt:
-      - no-new-privileges:true
     tmpfs:
       - /run/samba                     # as in upstream's compose
     ulimits:
@@ -113,12 +126,9 @@ services:
   rustfs:
     image: rustfs/rustfs:latest
     container_name: kr-ccp-rustfs-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2302:2302"                  # image runs as 10001; the entrypoint never switches user
     read_only: true                    # not documented upstream; to verify at build
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     tmpfs:
       - /tmp:size=64m
     pids_limit: 300
@@ -167,6 +177,7 @@ services:
     container_name: kr-ccp-scrutinycollector-0101
     profiles: [cron]
     restart: "no"
+    logging: *logging
     entrypoint: ["/opt/scrutiny/bin/scrutiny-collector-metrics", "run", "--api-endpoint", "${SCRUTINY_API}"]
     read_only: true
     cap_drop: [ALL]

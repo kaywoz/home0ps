@@ -6,6 +6,24 @@
 # Arcane's Settings -> Updates.
 # Baseline (kaywoz, 2026-11-17): Docker as MOS ships it (no userns-remap), each stack owns its networks, the UI is
 # served by the host's own tailscaled to a 127.0.0.1 port. Appdata and secret files are owned by Arcane's PUID.
+
+# Shared settings (YAML anchors). x-hardened: restart, cap_drop ALL, no-new-privileges and log rotation
+# for every standard service (README "Container standard"); services with a register exception keep their
+# own lines and take x-logging only. Rotation lives here because MOS keeps no Docker daemon config
+# (archive/config-files/mos/docker-userns.sh).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
 services:
   # Arcane: the homenas's Docker UI and git-sync deployer (kaywoz/home0ps#352, kaywoz 2026-11-19). It manages
   # only this host's Docker, so it gets the full socket (CLAUDE.md §8 exception, README E9): ≈ root here,
@@ -17,6 +35,7 @@ services:
     image: ghcr.io/getarcaneapp/manager:latest
     container_name: kr-ccp-arcane-0101
     restart: unless-stopped
+    logging: *logging
     # No `user:`: the image starts as root to set up, then drops to PUID:PGID (docs). Not read_only and no
     # cap_drop until the build shows what that setup needs (README "Unverified").
     security_opt:

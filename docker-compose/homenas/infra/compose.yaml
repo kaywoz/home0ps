@@ -11,6 +11,24 @@
 # admin UIs are served by the host's own tailscaled (`tailscale serve`, tag:storage) to 127.0.0.1 ports.
 # No Tailscale sidecars. Appdata and secret files are owned by the uid in `user:`. Arcane projects come back
 # after a reboot through `restart: unless-stopped` (README, Restarts).
+
+# Shared settings (YAML anchors). x-hardened: restart, cap_drop ALL, no-new-privileges and log rotation
+# for every standard service (README "Container standard"); services with a register exception keep their
+# own lines and take x-logging only. Rotation lives here because MOS keeps no Docker daemon config
+# (archive/config-files/mos/docker-userns.sh).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardened: &hardened
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging: *logging
+
 services:
   # cloudflared: the Cloudflare Tunnel for user-facing apps (second access plane, CLAUDE.md §8). Outbound
   # only. Token as a file. Ingress rules are kept in Cloudflare (remotely managed tunnel). A public app is
@@ -18,12 +36,9 @@ services:
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: kr-ccp-cloudflared-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2201:2201"                  # image is distroless nonroot, no entrypoint script: any uid works
     read_only: true                    # no writable path documented; to verify at build
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 100
     mem_limit: 128m
     cpus: 0.5
@@ -50,14 +65,11 @@ services:
   pocketid:
     image: ghcr.io/pocket-id/pocket-id:latest
     container_name: kr-ccp-pocketid-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2203:2203"
     read_only: true                    # writes only /app/data; to verify at build
     tmpfs:
       - /tmp
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 100
     mem_limit: 256m
     cpus: 0.5
@@ -93,14 +105,11 @@ services:
   tinyauth:
     image: ghcr.io/tinyauthapp/tinyauth:latest
     container_name: kr-ccp-tinyauth-0101
-    restart: unless-stopped
+    <<: *hardened
     user: "2204:2204"                  # the image has no USER (runs as root by default); no entrypoint script
     read_only: true                    # writes only /data; to verify at build
     tmpfs:
       - /tmp
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 50
     mem_limit: 128m
     cpus: 0.25
@@ -148,6 +157,7 @@ services:
     image: tecnativa/docker-socket-proxy:latest
     container_name: kr-ccp-socketproxy-0101
     restart: unless-stopped
+    logging: *logging
     read_only: true
     tmpfs:
       - /run
@@ -180,13 +190,10 @@ services:
     profiles: [monitoring]             # off until the monitoring host is back (kaywoz, 2026-11-18)
     image: henrygd/beszel-agent:latest
     container_name: kr-ccp-beszelagent-0101
-    restart: unless-stopped
+    <<: *hardened
     network_mode: host
     user: "65534:65534"
     read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
     pids_limit: 50
     mem_limit: 128m
     cpus: 0.25
