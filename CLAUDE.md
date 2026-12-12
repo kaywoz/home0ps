@@ -207,7 +207,9 @@ change explicitly if one no longer fits.
 
 - **Host roles** (real device names never in git, §4): monitoring host
   (Intel N305, Ubuntu; observation-only: reads everything, changes nothing
-  elsewhere), apps (the homenas apps stack, trusted well-known apps only;
+  elsewhere; kaywoz, 2026-12-03: no config is written to running workloads
+  elsewhere, while an app writing to its own data is in scope, e.g.
+  Homelable's MCP writing nodes and docs to Homelable's database), apps (the homenas apps stack, trusted well-known apps only;
   no separate apps host or VM, kaywoz, 2026-11-26), homenas
   (MOS NAS: storage, pulls backups, and the home Docker stacks once
   kaywoz/home0ps#321 is built; kaywoz, 2026-11-17). Risky or `privileged`
@@ -307,7 +309,11 @@ change explicitly if one no longer fits.
   with an ACL test.
   **Exception — the monitoring host's own backup** (kaywoz, 2026-11-26):
   it may write to `svc:kopia` on the homenas, append-only (Kopia ACL: no
-  delete), its own snapshots only. Its only write flow outward.
+  delete), its own snapshots only.
+  **Exception — Homelable's docs sync** (kaywoz, 2026-12-12): Homelable
+  pushes its own docs to the `kaywoz/home0ps-homelable-docs` repository
+  over SSH with a deploy key for that repository only. These two are its
+  only write flows outward.
 - **Logs:** journald everywhere (Docker `journald` driver), persistent and
   sealed, kept on each host (`config-files/logging/`). No off-box shipping
   today; kaywoz/home0ps#180 is the planned design.
