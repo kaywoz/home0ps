@@ -38,7 +38,7 @@ Service health from Gatus, refreshed up to hourly; GitHub's scheduler can skip h
 | `files/pix/`, `images/` | Logo and image assets used in this README and in diagrams                                         |
 | `d2/`             | [d2](https://d2lang.com/)-format architecture, threat-modeling, and SOC-process diagrams                |
 | `archive/`        | Retired docs, diagrams and config (e.g. NetBird), kept for reference and not actively maintained          |
-| `CLAUDE.md`, `.claude/rules/`, `.claude/skills/`, `.claude/hooks/`, `MISTAKES.md` | Working rules for AI-assisted changes (area rules load only when that area's files are opened; the PR and board routine is a skill; hooks check pushes, PRs and GitHub writes for PII, compose edits for lint, and text for retired references), and the log of past mistakes those rules come from |
+| `CLAUDE.md`, `.claude/rules/`, `.claude/skills/`, `.claude/hooks/`, `MISTAKES.md` | Working rules for AI-assisted changes (area rules load only when that area's files are opened; the PR and board routine and the MOS host steps are skills; hooks check pushes, PRs and GitHub writes for PII, compose edits for lint, and text for retired references), and the log of past mistakes those rules come from |
 | `NAMING.md`       | Naming standard: `-y` names for physical hardware (never in git), `<site>-<type><platform><env>-<service>-<GGMM>` for everything logical |
 
 ## Services (docker-compose stacks)
