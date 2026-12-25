@@ -1,0 +1,144 @@
+#!/bin/bash
+# homelable-sync.sh: push Homelable's documentation and diagrams to the docs repository on a schedule.
+# Homelable has no built-in schedule; its sync runs on POST /api/v1/git-sync. That endpoint accepts the static
+# X-MCP-Service-Key header as well as a login (backend app/api/deps.py, get_auth_context), so a timer can call
+# it without a password. The call runs inside the backend container: the key is read from that container's
+# own environment and never appears on the host's command line.
+#
+# Run on the monitoring host, from a home0ps checkout (root):
+#   ./config-files/ubuntu/homelable-sync.sh --install   write /etc/home0ps/homelable-sync.conf (if missing) and
+#                                                       the units home0ps-homelable-sync.{service,timer}; enable
+#   ./config-files/ubuntu/homelable-sync.sh             one sync now, Healthchecks ping (start, success or fail)
+#   ./config-files/ubuntu/homelable-sync.sh --verify    conf, timer, last sync result; exit 1 on a failure
+#   ./config-files/ubuntu/homelable-sync.sh --dry-run   show what --install and a run would do, change nothing
+#
+# Settings /etc/home0ps/homelable-sync.conf (root, 600; --install writes it, edit freely):
+#   HC_PING_KEY=       project ping key; --install copies it from /etc/home0ps/kopia-backup.conf when present.
+#                      Pings go to HC_URL/ping/<key>/homelable-sync-<host>?create=1; empty = no pings
+#   ON_CALENDAR="*-*-* 03:MM"   systemd OnCalendar, daily; MM derived from the host name
+#   HC_URL=            override only; default https://healthchecks.<MagicDNS suffix>, derived at run time
+#   STACK_DIR=/srv/docker       compose project with the homelable service
+set -Eeuo pipefail
+trap 'echo "homelable-sync.sh: failed on line $LINENO" >&2' ERR
+export LC_ALL=C
+
+MODE=run
+case "${1:-}" in
+  --install) MODE=install ;;
+  --verify) MODE=verify ;;
+  --dry-run) MODE=dry ;;
+  -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+  "") ;;
+  *) echo "unknown option: $1" >&2; exit 1 ;;
+esac
+[ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
+
+CONF=/etc/home0ps/homelable-sync.conf
+UNIT=home0ps-homelable-sync
+HC_PING_KEY=""; HC_URL=""; ON_CALENDAR=""; STACK_DIR=""
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && . "$CONF"
+HOST=$(hostname -s | tr '[:upper:]' '[:lower:]')   # read at run time, never in git
+[ -n "$STACK_DIR" ] || STACK_DIR=/srv/docker
+[ -n "$ON_CALENDAR" ] || ON_CALENDAR=$(printf '*-*-* 03:%02d' "$(( $(printf '%s' "$HOST" | cksum | cut -d' ' -f1) % 60 ))")
+if [ -z "$HC_URL" ]; then
+  sfx=$(tailscale status --json 2>/dev/null | python3 -c 'import sys,json;print(json.load(sys.stdin).get("MagicDNSSuffix") or "")' 2>/dev/null || true)
+  [ -n "$sfx" ] && HC_URL="https://healthchecks.$sfx"
+fi
+STATE="$STACK_DIR/homelable/data/git-sync-state.json"   # written by Homelable after each sync
+
+FAIL=0
+step() { echo; echo "== $*"; }
+ok()   { echo "  ok    $*"; }
+bad()  { echo "  FAIL  $*"; FAIL=1; }
+note() { echo "  ..    $*"; }
+ping_hc() {   # ping_hc ""|/start|/fail
+  [ -n "$HC_URL" ] && [ -n "$HC_PING_KEY" ] || return 0
+  curl -fsS -m 10 --retry 3 -o /dev/null "${HC_URL%/}/ping/$HC_PING_KEY/homelable-sync-$HOST$1?create=1" 2>/dev/null || true
+}
+
+sync_now() {
+  step "sync: POST /api/v1/git-sync (inside the backend container)"
+  if [ "$MODE" = dry ]; then echo "  + docker compose exec -T homelable curl -X POST .../api/v1/git-sync"; return; fi
+  ping_hc /start
+  local out
+  if out=$(cd "$STACK_DIR" && docker compose exec -T homelable sh -c \
+      'curl -sS -f -m 600 -X POST -H "X-MCP-Service-Key: $MCP_SERVICE_KEY" http://localhost:8000/api/v1/git-sync' 2>&1); then
+    # response: status pushed|unchanged, commit, files_changed (no secrets)
+    printf '%s' "$out" | python3 -c 'import sys,json;r=json.load(sys.stdin);print("  ok    "+r["status"]+", "+str(r["files_changed"])+" files, commit "+str(r.get("commit") or "-"))' \
+      || ok "sync answered"
+    ping_hc ""
+  else
+    bad "sync failed (Homelable keeps the reason: Settings > Git sync, or $STATE)"
+    ping_hc /fail
+  fi
+}
+
+install_units() {
+  step "settings: $CONF (root, 600)"
+  local hc=""
+  if [ -f "$CONF" ]; then ok "$CONF present: kept"
+  else
+    [ -r /etc/home0ps/kopia-backup.conf ] && hc=$(sed -n 's/^HC_PING_KEY=//p' /etc/home0ps/kopia-backup.conf | head -1 | tr -d "\"'")
+    if [ "$MODE" = dry ]; then echo "  + write $CONF (HC_PING_KEY ${hc:+copied from kopia-backup.conf}${hc:-empty})"
+    else
+      install -d -m 700 /etc/home0ps
+      (umask 077; printf '# homelable-sync.sh settings (see the script header)\nHC_PING_KEY=%s\n#ON_CALENDAR="%s"\n' "$hc" "$ON_CALENDAR" > "$CONF")
+      ok "$CONF written${hc:+ (ping key copied from kopia-backup.conf)}"
+    fi
+  fi
+  step "schedule: $UNIT.service + .timer ($ON_CALENDAR)"
+  local self; self=$(readlink -f "$0")
+  if [ "$MODE" = dry ]; then echo "  + write /etc/systemd/system/$UNIT.{service,timer}; enable --now $UNIT.timer"; return; fi
+  cat > "/etc/systemd/system/$UNIT.service" <<EOF
+# GENERATED by $self: don't edit
+[Unit]
+Description=Push Homelable docs and diagrams to the docs repository (homelable-sync.sh)
+Wants=network-online.target
+After=network-online.target docker.service
+[Service]
+Type=oneshot
+ExecStart=$self
+EOF
+  cat > "/etc/systemd/system/$UNIT.timer" <<EOF
+# GENERATED by $self: don't edit
+[Unit]
+Description=Daily Homelable git sync
+[Timer]
+OnCalendar=$ON_CALENDAR
+RandomizedDelaySec=10m
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload && systemctl enable --now "$UNIT.timer" >/dev/null
+  ok "timer enabled: next run $(systemctl show -p NextElapseUSecRealtime --value "$UNIT.timer" 2>/dev/null)"
+}
+
+verify() {
+  step "verify"
+  [ "$(stat -c %a "$CONF" 2>/dev/null)" = 600 ] && ok "$CONF is 600" || bad "$CONF missing or not 600 (--install)"
+  [ -n "$HC_PING_KEY" ] && ok "Healthchecks ping key set" || note "no HC_PING_KEY: the sync isn't watched"
+  systemctl is-enabled "$UNIT.timer" >/dev/null 2>&1 && ok "$UNIT.timer enabled" || bad "$UNIT.timer not enabled (--install)"
+  if [ -s "$STATE" ]; then
+    python3 - "$STATE" <<'PY' || FAIL=1
+import json, sys, datetime as dt
+r = json.load(open(sys.argv[1]))
+at = dt.datetime.fromisoformat(r["at"].replace("Z", "+00:00"))
+age = (dt.datetime.now(dt.timezone.utc) - at).total_seconds() / 3600
+ok = r["status"] in ("pushed", "unchanged") and age < 26
+print(("  ok    " if ok else "  FAIL  ") + f"last sync {r['status']}, {age:.1f} h ago" + ("" if ok else " (expected pushed/unchanged under 26 h)"))
+sys.exit(0 if ok else 1)
+PY
+  else
+    note "no sync yet ($STATE missing)"
+  fi
+}
+
+case "$MODE" in
+  run) sync_now ;;
+  install) install_units ;;
+  dry) install_units; sync_now; echo; echo "Dry run, nothing changed."; exit 0 ;;
+esac
+verify
+echo; [ "$FAIL" -eq 0 ] && echo "All checks passed." || { echo "Some checks failed."; exit 1; }
